@@ -1,0 +1,969 @@
+using ClipIt.Groups;
+using static ClipIt.GroupClient;
+using System.Net.Http;
+using System.Windows.Media.Imaging;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Wpf = System.Windows;
+using C = System.Windows.Controls;
+
+namespace ClipIt;
+
+public partial class GroupsPage : C.UserControl, IDisposable
+{
+    private enum Dialog { Create, Join, JoinIdentity, Members, Leave, Identity, Rename, Remove, RenameGroup, DeleteGroup, VerifyOwner, Created }
+    private static string DefaultServer => Environment.GetEnvironmentVariable("CLIPIT_GROUP_SERVER") ?? GroupCode.PublicServer;
+
+    private CancellationTokenSource? thumbnails;
+    private readonly List<Membership> memberships = [];
+    private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private CancellationTokenSource? operation;
+    private Membership? current;
+    private Membership? selectedGroup;
+    private Invite? pendingInvite;
+    private SharedClip? selectedClip;
+    private Dialog dialog;
+
+    private GroupPlayback? playback;
+    private readonly DispatcherTimer startupDelay = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private readonly DispatcherTimer overlayTimer = new() { Interval = TimeSpan.FromSeconds(2.2) };
+    private Wpf.Window? fullscreen;
+    private bool opening;
+    private bool ready;
+    private bool primed;
+    private readonly DispatcherTimer seekDelay = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private SharedClip? viewedClip;
+    private TimeSpan? seekTarget;
+    private TimeSpan? retryPosition;
+    private bool dragging;
+    private bool buffering;
+    private bool updatingPosition;
+    private bool playing;
+    private bool disposed;
+    private bool canSave = true;
+    private string GroupUrl => $"{current!.Address}/groups/{current.Group}";
+
+    public GroupsPage()
+    {
+        InitializeComponent();
+        CreateButton.Visibility = CreatorDevice.IsEnrolled ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        Member.Text = Environment.UserName;
+        AvatarPicker.ItemsSource = Profiles.Characters;
+        ColorPicker.ItemsSource = Profiles.Colors;
+        Player.SetBinding(C.MediaElement.VolumeProperty, new Wpf.Data.Binding("Value") { Source = Volume });
+        clock.Tick += (_, _) => UpdatePosition();
+        seekDelay.Tick += (_, _) => ApplySeek();
+        startupDelay.Tick += (_, _) => FinishStartup();
+        overlayTimer.Tick += (_, _) =>
+        {
+            overlayTimer.Stop();
+            if (fullscreen != null && playing && !PlaybackOverlay.IsMouseOver && !dragging &&
+                !Volume.IsMouseCaptureWithin && !PlaybackSpeed.IsDropDownOpen) HideOverlay();
+        };
+        IsVisibleChanged += (_, _) => { if (!IsVisible) PausePlayback(); };
+        try
+        {
+            memberships.AddRange(Memberships());
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            canSave = false;
+            Status.Text = "Could not read groups.json. " + ex.Message;
+        }
+        GroupsList.ItemsSource = memberships;
+    }
+
+    internal void ShowGroups()
+    {
+        if (operation != null) return;
+        ResetBrowser();
+        if (memberships.Count > 0) _ = Run(RefreshGroups, "Checking groups…");
+    }
+
+    private async Task RefreshGroups(CancellationToken token)
+    {
+        var results = await Task.WhenAll(memberships.Select(group => RefreshGroup(group, token)));
+        var available = results.OfType<Membership>().ToArray();
+        if (!memberships.SequenceEqual(available))
+        {
+            SaveMemberships(available);
+            memberships.Clear();
+            memberships.AddRange(available);
+            GroupsList.Items.Refresh();
+        }
+        Summary.Text = $"{memberships.Count} {(memberships.Count == 1 ? "group" : "groups")}";
+        Status.Text = memberships.Count == 0 ? "Create a group or join one with a Group Code." : "";
+    }
+
+    private static async Task<Membership?> RefreshGroup(Membership group, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{group.Address}/groups/{group.Group}/info");
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", group.Token);
+            using var response = await Client.SendAsync(request, timeout.Token);
+            if (response.StatusCode == System.Net.HttpStatusCode.Gone) return null;
+            if (!response.IsSuccessStatusCode) return group;
+            var info = await response.Content.ReadFromJsonAsync<GroupInfo>(timeout.Token);
+            return info == null ? group : group with { Name = info.Name, IsOwner = info.IsOwner };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or JsonException)
+        {
+            token.ThrowIfCancellationRequested();
+            return group;
+        }
+    }
+
+    private void ResetBrowser()
+    {
+        CloseDialog();
+        ClosePlayer();
+        current = null;
+        StopThumbnails();
+        Clips.ItemsSource = null;
+        GroupsList.Items.Refresh();
+        GroupsList.SelectedIndex = -1;
+        GroupsList.Visibility = GroupActions.Visibility = Wpf.Visibility.Visible;
+        FolderActions.Visibility = FolderBar.Visibility = Clips.Visibility = Wpf.Visibility.Collapsed;
+        Heading.Text = "Groups";
+        Summary.Text = $"{memberships.Count} {(memberships.Count == 1 ? "group" : "groups")}";
+        GroupActions.IsEnabled = canSave;
+        if (canSave) Status.Text = memberships.Count > 0 ? "" : CreateButton.Visibility == Wpf.Visibility.Visible
+            ? "Create a group or join one with a Group Code." : "Join a group with a Group Code.";
+    }
+
+    private C.TextBlock Feedback => Overlay.Visibility == Wpf.Visibility.Visible ? DialogStatus : Status;
+
+    private async Task Run(Func<CancellationToken, Task> action, string message)
+    {
+        if (operation != null || disposed) return;
+        using var source = new CancellationTokenSource();
+        operation = source;
+        bool modal = Overlay.Visibility == Wpf.Visibility.Visible;
+        Feedback.Text = message;
+        GroupActions.IsEnabled = FolderActions.IsEnabled = FolderBar.IsEnabled = false;
+        GroupsList.IsEnabled = Clips.IsEnabled = false;
+        Confirm.IsEnabled = Setup.IsEnabled = false;
+        CancelTransfer.Visibility = modal ? Wpf.Visibility.Collapsed : Wpf.Visibility.Visible;
+        try { await action(source.Token); }
+        catch (OperationCanceledException) { Feedback.Text = source.IsCancellationRequested ? "Canceled." : "Connection timed out."; }
+        catch (Exception ex) { Feedback.Text = ex.Message; }
+        finally
+        {
+            operation = null;
+            GroupActions.IsEnabled = canSave;
+            FolderActions.IsEnabled = FolderBar.IsEnabled = true;
+            GroupsList.IsEnabled = Clips.IsEnabled = true;
+            Confirm.IsEnabled = Setup.IsEnabled = true;
+            CancelTransfer.Visibility = Wpf.Visibility.Collapsed;
+        }
+    }
+
+    private void OpenDialog(Dialog kind, string title, string action)
+    {
+        if (operation != null && kind != Dialog.Created) return;
+        dialog = kind;
+        PausePlayback();
+        Browse.IsEnabled = false;
+        Overlay.Visibility = Wpf.Visibility.Visible;
+        DialogTitle.Text = title;
+        DialogStatus.Text = "";
+        Setup.Visibility = kind is Dialog.Create or Dialog.Join or Dialog.JoinIdentity or Dialog.Identity ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        ProfileFields.Visibility = kind == Dialog.Join ? Wpf.Visibility.Collapsed : Wpf.Visibility.Visible;
+        CreateFields.Visibility = kind == Dialog.Create ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        JoinFields.Visibility = kind == Dialog.Join ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        Members.Visibility = kind == Dialog.Members ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        Question.Visibility = kind is Dialog.Leave or Dialog.Remove or Dialog.DeleteGroup or Dialog.VerifyOwner ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        RenameInput.Visibility = kind is Dialog.Rename or Dialog.RenameGroup ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        VerifyOwner.Visibility = Wpf.Visibility.Collapsed;
+        bool showCode = (kind is Dialog.Created or Dialog.Members) && current?.InviteCode != null;
+        CodePanel.Visibility = InviteButton.Visibility = showCode ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        GroupCodeDisplay.Text = showCode ? GroupCode.Format(current!.InviteCode!) : "";
+        Dismiss.Content = kind is Dialog.Created or Dialog.Members ? "Close" : "Cancel";
+        Confirm.Content = action;
+        Confirm.Visibility = kind is Dialog.Created or Dialog.Members ? Wpf.Visibility.Collapsed : Wpf.Visibility.Visible;
+        if (kind == Dialog.Create)
+        {
+            Member.Text = Environment.UserName;
+            AvatarPicker.SelectedIndex = ColorPicker.SelectedIndex = 0;
+        }
+        if (kind == Dialog.Create) GroupName.Focus();
+        else if (kind == Dialog.Join) Code.Focus();
+        else if (kind == Dialog.JoinIdentity)
+        {
+            Member.Clear();
+            AvatarPicker.SelectedIndex = ColorPicker.SelectedIndex = -1;
+            Member.Focus();
+        }
+        else Dismiss.Focus();
+    }
+
+    private void CloseDialog()
+    {
+        Overlay.Visibility = Wpf.Visibility.Collapsed;
+        Browse.IsEnabled = true;
+        selectedClip = null;
+        selectedGroup = null;
+        pendingInvite = null;
+        Code.Clear();
+        GroupCodeDisplay.Clear();
+        Members.ItemsSource = null;
+    }
+
+    private void Dismiss_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (operation != null) operation.Cancel();
+        else CloseDialog();
+    }
+
+    private void Create_Click(object sender, Wpf.RoutedEventArgs e) => OpenDialog(Dialog.Create, "Create Group", "Create Group");
+    private void Join_Click(object sender, Wpf.RoutedEventArgs e) => OpenDialog(Dialog.Join, "Join Group", "Continue");
+    private void CancelTransfer_Click(object sender, Wpf.RoutedEventArgs e) => operation?.Cancel();
+
+    private async void Confirm_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        switch (dialog)
+        {
+            case Dialog.Join:
+                try
+                {
+                    var invite = ParseInvite(Code.Text) ?? throw new FormatException("Enter a valid Group Code.");
+                    if (string.IsNullOrWhiteSpace(invite.Code)) throw new FormatException("Enter a valid Group Code.");
+                    pendingInvite = invite with { Address = Server(invite.Address) };
+                    OpenDialog(Dialog.JoinIdentity, "Identity", "Join Group");
+                }
+                catch (FormatException ex) { DialogStatus.Text = ex.Message; }
+                break;
+            case Dialog.Create:
+            case Dialog.JoinIdentity:
+                await Run(Connect, "Connecting…");
+                break;
+            case Dialog.Leave:
+                await Run(Leave, "Leaving group…");
+                break;
+            case Dialog.Identity:
+                await Run(SaveIdentity, "Saving identity…");
+                break;
+            case Dialog.Rename:
+            case Dialog.Remove:
+                await Run(ChangeClip, dialog == Dialog.Rename ? "Renaming…" : "Removing…");
+                break;
+            case Dialog.VerifyOwner:
+                await Run(ClaimOwnership, "Verifying owner…");
+                break;
+            case Dialog.RenameGroup:
+            case Dialog.DeleteGroup:
+                await Run(ChangeGroup, dialog == Dialog.RenameGroup ? "Renaming group…" : "Deleting group…");
+                break;
+        }
+    }
+
+    private async Task Connect(CancellationToken token)
+    {
+        bool create = dialog == Dialog.Create;
+        var invite = create ? new Invite(DefaultServer, "") : pendingInvite;
+        if (invite == null || string.IsNullOrWhiteSpace(invite.Address)) throw new FormatException("Enter a valid Group Code.");
+        string address = Server(invite.Address);
+        string? name = create ? GroupName.Text.Trim() : null;
+        if (Member.Text.Trim().Length == 0 || AvatarPicker.SelectedItem == null || ColorPicker.SelectedItem == null)
+            throw new FormatException("Enter a name and select a profile icon and color.");
+        if (name == "") throw new FormatException("Enter a group name.");
+        string? proof = create ? await CreatorDevice.Proof(address, token) : null;
+        using var response = await Send(address + "/groups", invite.Code, token,
+            JsonContent.Create(new JoinRequest(Member.Text.Trim(), name, AvatarPicker.SelectedItem as string, ColorPicker.SelectedItem as string)),
+            creatorProof: proof);
+        var group = (await response.Content.ReadFromJsonAsync<Membership>(token))! with { Address = address };
+        if (memberships.Any(item => item.Group == group.Group))
+            throw new IOException("You already joined this group.");
+        SaveMemberships(memberships.Append(group));
+        memberships.Add(group);
+        GroupName.Clear();
+        CloseDialog();
+        ShowFolder(group);
+        if (create) OpenDialog(Dialog.Created, "Group created", "");
+        await LoadClips(token);
+    }
+
+    private static Invite? ParseInvite(string text)
+    {
+        if (GroupCode.Parse(text) is { } code) return new Invite(DefaultServer, code);
+        // Keep accepting invitations issued before the public site existed.
+        try { return JsonSerializer.Deserialize<Invite>(Convert.FromBase64String(text.Trim())); }
+        catch (Exception ex) when (ex is FormatException or JsonException)
+        {
+            throw new FormatException("Enter a valid Group Code.");
+        }
+    }
+
+    private void Copy_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (current?.InviteCode == null) return;
+        try
+        {
+            Wpf.Clipboard.SetText(GroupCodeDisplay.Text);
+            DialogStatus.Text = "Group Code copied.";
+        }
+        catch (Exception ex) { DialogStatus.Text = ex.Message; }
+    }
+
+    private async Task<GroupMember[]> ReadMembers(CancellationToken token)
+    {
+        using var response = await Send(GroupUrl + "/members", current!.Token, token);
+        return await response.Content.ReadFromJsonAsync<GroupMember[]>(token) ?? [];
+    }
+
+    private async void Identity_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        OpenDialog(Dialog.Identity, "Identity", "Save");
+        Member.Clear();
+        AvatarPicker.SelectedIndex = ColorPicker.SelectedIndex = -1;
+        await Run(async token =>
+        {
+            var self = (await ReadMembers(token)).Single(member => member.IsSelf);
+            Member.Text = self.Name;
+            AvatarPicker.SelectedItem = self.Avatar ?? Profiles.Characters[0];
+            ColorPicker.SelectedItem = self.Color ?? Profiles.Colors[0];
+            DialogStatus.Text = "";
+            Member.Focus();
+        }, "Loading identity…");
+    }
+
+    private async Task SaveIdentity(CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(Member.Text) || AvatarPicker.SelectedItem is not string avatar ||
+            ColorPicker.SelectedItem is not string color)
+            throw new FormatException("Enter a name and select a profile icon and color.");
+        var profile = new Identity(Member.Text.Trim(), avatar, color);
+        using var response = await Send(GroupUrl + "/members/me", current!.Token, token, JsonContent.Create(profile), HttpMethod.Put);
+        CloseDialog();
+        await LoadClips(token);
+        Status.Text = "Identity saved for " + current.Name;
+    }
+
+    private async void Members_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        OpenDialog(Dialog.Members, "Members", "");
+        await Run(async token =>
+        {
+            var members = await ReadMembers(token);
+            Members.ItemsSource = members;
+            VerifyOwner.Visibility = CreatorDevice.IsEnrolled && current?.InviteCode != null && !members.Any(member => member.IsOwner)
+                ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+            DialogTitle.Text = $"Members ({members.Length})";
+            DialogStatus.Text = "";
+        }, "Loading members…");
+    }
+
+    private void VerifyOwner_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        OpenDialog(Dialog.VerifyOwner, "Verify group owner", "Verify");
+        Question.Text = "Verify this PC as the owner of this existing group?";
+    }
+
+    private async Task ClaimOwnership(CancellationToken token)
+    {
+        string address = Server(DefaultServer);
+        string proof = await CreatorDevice.Proof(address, token);
+        using var response = await Send($"{address}/groups/{current!.Group}/owner", current.Token, token,
+            method: HttpMethod.Post, creatorProof: proof);
+        ReplaceMembership(current with { IsOwner = true });
+        current = current with { IsOwner = true };
+        CloseDialog();
+        await LoadClips(token);
+        Status.Text = "Owner verified. You can now manage clips in this group.";
+    }
+
+    private void Card_RightClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is not C.ListBox list) return;
+        list.SelectedItem = e.OriginalSource is Wpf.DependencyObject source &&
+            C.ItemsControl.ContainerFromElement(list, source) is C.ListBoxItem item ? item.DataContext : null;
+    }
+
+    private void GroupMenu_Opened(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (operation != null || GroupsList.SelectedItem is not Membership { IsOwner: true })
+            GroupsList.ContextMenu.IsOpen = false;
+    }
+
+    private void RenameGroup_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (GroupsList.SelectedItem is not Membership { IsOwner: true } group) return;
+        selectedGroup = group;
+        OpenDialog(Dialog.RenameGroup, "Rename group", "Save");
+        RenameInput.MaxLength = 64;
+        RenameInput.Text = group.Name;
+        RenameInput.Focus();
+        RenameInput.SelectAll();
+    }
+
+    private void DeleteGroup_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (GroupsList.SelectedItem is not Membership { IsOwner: true } group) return;
+        selectedGroup = group;
+        OpenDialog(Dialog.DeleteGroup, "Delete group?", "Delete group");
+        Question.Text = $"Permanently delete “{group.Name}” and all its shared clips for everyone? This cannot be undone.";
+    }
+
+    private void ReplaceMembership(Membership group)
+    {
+        int index = memberships.FindIndex(item => item.Group == group.Group);
+        var updated = memberships.ToArray();
+        updated[index] = group;
+        SaveMemberships(updated);
+        memberships[index] = group;
+        GroupsList.Items.Refresh();
+    }
+
+    private async Task ChangeGroup(CancellationToken token)
+    {
+        if (selectedGroup is not { IsOwner: true } group) return;
+        bool rename = dialog == Dialog.RenameGroup;
+        string name = RenameInput.Text.Trim();
+        if (rename && name.Length == 0) throw new FormatException("Enter a group name.");
+        using var response = await Send($"{group.Address}/groups/{group.Group}", group.Token, token,
+            rename ? JsonContent.Create(new RenameGroup(name)) : null, rename ? HttpMethod.Put : HttpMethod.Delete);
+        if (rename) ReplaceMembership(group with { Name = name });
+        else
+        {
+            SaveMemberships(memberships.Where(item => item != group));
+            memberships.Remove(group);
+        }
+        ResetBrowser();
+        Status.Text = rename ? "Group renamed." : "Group deleted.";
+    }
+
+    private void ClipMenu_Opened(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (operation != null || Clips.SelectedItem is not SharedClip { CanManage: true })
+            Clips.ContextMenu.IsOpen = false;
+    }
+
+    private void Rename_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (Clips.SelectedItem is not SharedClip { CanManage: true } clip) return;
+        selectedClip = clip;
+        OpenDialog(Dialog.Rename, "Rename clip", "Save");
+        RenameInput.MaxLength = 200;
+        RenameInput.Text = clip.Title;
+        RenameInput.Focus();
+        RenameInput.SelectAll();
+    }
+
+    private void Rename_Key(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || operation != null) return;
+        e.Handled = true;
+        Confirm_Click(sender, e);
+    }
+
+    private void Remove_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (Clips.SelectedItem is not SharedClip { CanManage: true } clip) return;
+        selectedClip = clip;
+        OpenDialog(Dialog.Remove, "Remove from group?", "Remove");
+        Question.Text = $"Remove “{clip.Title}” from {current!.Name} for everyone? This deletes the shared copy from the server.";
+    }
+
+    private async Task ChangeClip(CancellationToken token)
+    {
+        if (selectedClip is not { CanManage: true } clip) return;
+        bool rename = dialog == Dialog.Rename;
+        string name = RenameInput.Text.Trim();
+        if (rename && name.Length == 0) throw new FormatException("Enter a clip name.");
+        using var response = await Send($"{GroupUrl}/{clip.Id}", current!.Token, token,
+            rename ? JsonContent.Create(new RenameClip(name)) : null, rename ? HttpMethod.Put : HttpMethod.Delete);
+        CloseDialog();
+        await LoadClips(token);
+        Status.Text = rename ? "Clip renamed." : "Clip removed from the group.";
+    }
+
+    private void Leave_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        OpenDialog(Dialog.Leave, "Leave group?", "Leave group");
+        Question.Text = $"Do you really want to leave {current!.Name}? Your shared clips will stay in the group.";
+    }
+
+    private async Task Leave(CancellationToken token)
+    {
+        using var response = await Send(GroupUrl + "/members/me", current!.Token, token, method: HttpMethod.Delete);
+        SaveMemberships(memberships.Where(item => item != current));
+        memberships.Remove(current);
+        ResetBrowser();
+        Status.Text = "You left the group.";
+    }
+
+    private async void Card_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is C.ListBox list && e.OriginalSource is Wpf.DependencyObject source &&
+            C.ItemsControl.ContainerFromElement(list, source) is C.ListBoxItem item)
+        {
+            e.Handled = true;
+            await OpenCard(item.DataContext);
+        }
+    }
+
+    private async void Card_Key(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && sender is C.ListBox list)
+        {
+            e.Handled = true;
+            await OpenCard(list.SelectedItem);
+        }
+    }
+
+    private async Task OpenCard(object? item)
+    {
+        if (operation != null) return;
+        if (item is Membership group)
+        {
+            ShowFolder(group);
+            await Run(LoadClips, "Loading clips…");
+        }
+        else if (item is SharedClip clip)
+        {
+            OpenPlayer(clip);
+        }
+    }
+
+    private void ShowFolder(Membership group)
+    {
+        current = group;
+        Heading.Text = group.Name;
+        Summary.Text = group.Address;
+        GroupActions.Visibility = GroupsList.Visibility = Wpf.Visibility.Collapsed;
+        FolderActions.Visibility = FolderBar.Visibility = Clips.Visibility = Wpf.Visibility.Visible;
+        StopThumbnails();
+        Clips.ItemsSource = null;
+    }
+
+    private async void Refresh_Click(object sender, Wpf.RoutedEventArgs e) => await Run(LoadClips, "Loading clips…");
+
+    private async Task LoadClips(CancellationToken token)
+    {
+        using var response = await Send(GroupUrl, current!.Token, token);
+        var clips = await response.Content.ReadFromJsonAsync<SharedClip[]>(token) ?? [];
+        StopThumbnails();
+        thumbnails = new CancellationTokenSource();
+        Clips.ItemsSource = clips;
+        Summary.Text = $"{clips.Length} shared {(clips.Length == 1 ? "clip" : "clips")}";
+        Status.Text = clips.Length == 0 ? "Open a clip in Your Clips and select Upload to Group." : "";
+    }
+
+    private void StopThumbnails()
+    {
+        thumbnails?.Cancel();
+        thumbnails?.Dispose();
+        thumbnails = null;
+    }
+
+    private async void Thumbnail_Loaded(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (sender is not C.Image { DataContext: SharedClip clip } image || thumbnails == null || current == null) return;
+        var token = thumbnails.Token;
+        try
+        {
+            using var response = await Send($"{GroupUrl}/{clip.Id}/thumbnail", current.Token, token);
+            using var data = new MemoryStream(await response.Content.ReadAsByteArrayAsync(token));
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.DecodePixelWidth = 480;
+            bitmap.StreamSource = data;
+            bitmap.EndInit();
+            if (!token.IsCancellationRequested && ReferenceEquals(image.DataContext, clip)) image.Source = bitmap;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Log.Write("Group thumbnail unavailable: " + ex.Message);
+            if (!token.IsCancellationRequested && ex is IOException) Status.Text = ex.Message;
+        }
+    }
+
+    private void OpenPlayer(SharedClip clip, TimeSpan? resume = null)
+    {
+        ClosePlayer();
+        viewedClip = clip;
+        retryPosition = resume;
+        ClipTitle.Text = clip.Title;
+        BackLabel.Text = "Back to clips";
+        Clips.Visibility = RefreshButton.Visibility = Wpf.Visibility.Collapsed;
+        Viewer.Visibility = Wpf.Visibility.Visible;
+        Progress.IsEnabled = PlayButton.IsEnabled = FullscreenButton.IsEnabled = false;
+        opening = true;
+        ready = primed = false;
+        Player.IsMuted = true;
+        Player.Opacity = 0;
+        PlayerPlaceholder.Text = "Loading clip…";
+        PlayerPlaceholder.Visibility = Wpf.Visibility.Visible;
+        Status.Text = "Opening stream…";
+        PlaybackSpeed.SelectedIndex = 3;
+        Player.SpeedRatio = 1;
+        if (VideoArea.IsMouseOver) ShowOverlay();
+        try
+        {
+            playback = new GroupPlayback(Client, $"{GroupUrl}/{clip.Id}", current!.Token);
+            Player.Source = playback.Source;
+            Player.Play();
+        }
+        catch (Exception ex) { ShowPlaybackFailure(ex); }
+    }
+
+    private void Player_Opened(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (playback == null) return;
+        ready = true;
+        Progress.Maximum = Player.NaturalDuration.HasTimeSpan ? Player.NaturalDuration.TimeSpan.TotalSeconds : 0;
+        if (!buffering) startupDelay.Start();
+    }
+
+    private void FinishStartup()
+    {
+        startupDelay.Stop();
+        if (!opening || !ready || buffering || playback == null) return;
+        // A stream can report MediaOpened before decoding starts. Let Windows
+        // prime the decoder silently, then restart from the beginning.
+        if (!primed)
+        {
+            if (Player.Position < TimeSpan.FromMilliseconds(80))
+            {
+                startupDelay.Start();
+                return;
+            }
+            primed = true;
+            Player.Pause();
+            Player.Position = retryPosition ?? TimeSpan.Zero;
+            retryPosition = null;
+            startupDelay.Start();
+            return;
+        }
+        opening = false;
+        Player.Opacity = 1;
+        PlayerPlaceholder.Visibility = Wpf.Visibility.Collapsed;
+        Status.Text = "";
+        Progress.IsEnabled = PlayButton.IsEnabled = FullscreenButton.IsEnabled = true;
+        UpdatePosition();
+        if (IsVisible && Wpf.Window.GetWindow(this)?.WindowState != Wpf.WindowState.Minimized) StartPlayback();
+        else PlayButton.Content = "Play";
+    }
+
+    private void StartPlayback()
+    {
+        Player.IsMuted = false;
+        Player.Play();
+        playing = true;
+        PlayButton.Content = "Pause";
+        clock.Start();
+    }
+
+    internal void PausePlayback()
+    {
+        if (playback == null || !playing) return;
+        playing = false;
+        PlayButton.Content = "Play";
+        // Windows Media Player can fail if Pause interrupts a network seek.
+        // Silence the player immediately and finish pausing once buffering ends.
+        if (seekTarget != null || buffering || seekDelay.IsEnabled)
+        {
+            Player.IsMuted = true;
+            return;
+        }
+        FinishPause();
+    }
+
+    private void FinishPause()
+    {
+        Player.Pause();
+        clock.Stop();
+        Player.IsMuted = false;
+    }
+
+    private void Play_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (playback == null && viewedClip != null) OpenPlayer(viewedClip, retryPosition);
+        else if (playing) PausePlayback();
+        else if (playback != null) StartPlayback();
+    }
+
+    private void Player_BufferingStarted(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (playback == null) return;
+        buffering = true;
+        startupDelay.Stop();
+        Status.Text = "Buffering…";
+    }
+
+    private void Player_BufferingEnded(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (playback == null) return;
+        buffering = false;
+        if (opening && ready) startupDelay.Start();
+        else Status.Text = "";
+    }
+
+    private void Player_Ended(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (playback == null) return;
+        if (opening)
+        {
+            primed = true;
+            Player.Position = TimeSpan.Zero;
+            startupDelay.Start();
+            return;
+        }
+        seekDelay.Stop();
+        seekTarget = null;
+        buffering = playing = false;
+        PlayButton.Content = "Play";
+        FinishPause();
+        Player.Position = TimeSpan.Zero;
+        UpdatePosition();
+    }
+
+    private void Player_Failed(object sender, Wpf.ExceptionRoutedEventArgs e)
+    {
+        if (playback != null) ShowPlaybackFailure(e.ErrorException);
+    }
+
+    private void ShowPlaybackFailure(Exception error)
+    {
+        Log.Write("Group playback failed: " + error.Message);
+        retryPosition ??= TimeSpan.FromSeconds(Progress.Value);
+        StopStream();
+        PlayerPlaceholder.Text = "Playback interrupted";
+        PlayerPlaceholder.Visibility = Wpf.Visibility.Visible;
+        PlayButton.IsEnabled = true;
+        PlayButton.Content = "Retry";
+        ShowOverlay();
+        Progress.IsEnabled = false;
+        Status.Text = "Playback was interrupted. Select Retry to resume from this position.";
+    }
+
+    private void UpdatePosition()
+    {
+        if (playback == null || dragging || buffering) return;
+        var position = Player.Position;
+        if (seekTarget is { } target)
+        {
+            // Position can report the requested time before the new frame is ready.
+            if (clock.IsEnabled && position == target) return;
+            seekTarget = null;
+            Status.Text = "";
+        }
+        if (seekDelay.IsEnabled) return;
+        if (!playing && clock.IsEnabled) FinishPause();
+        updatingPosition = true;
+        Progress.Value = position.TotalSeconds;
+        updatingPosition = false;
+        ShowTime(position);
+    }
+
+    private void ShowTime(TimeSpan position)
+    {
+        TimeLabel.Text = $"{position:m\\:ss} / {TimeSpan.FromSeconds(Progress.Maximum):m\\:ss}";
+    }
+
+    private void Progress_Down(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        dragging = true;
+        seekDelay.Stop();
+    }
+
+    private void Progress_Up(object sender, System.Windows.Input.MouseButtonEventArgs e) => EndDrag();
+
+    private void Progress_LostCapture(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!Progress.IsMouseCaptureWithin) EndDrag();
+    }
+
+    private void EndDrag()
+    {
+        if (!dragging) return;
+        dragging = false;
+        ApplySeek();
+    }
+
+    private void Progress_Changed(object sender, Wpf.RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (updatingPosition || playback == null) return;
+        ShowTime(TimeSpan.FromSeconds(e.NewValue));
+        if (dragging) return;
+        // Coalesce keyboard repeats and clicks on the track.
+        seekDelay.Stop();
+        seekDelay.Start();
+    }
+
+    private void ApplySeek()
+    {
+        seekDelay.Stop();
+        if (playback == null || !Progress.IsEnabled) return;
+        // Keep only the latest requested position while Windows is still seeking.
+        if (seekTarget != null || (buffering && clock.IsEnabled))
+        {
+            seekDelay.Start();
+            return;
+        }
+        var target = TimeSpan.FromSeconds(Progress.Value);
+        seekTarget = target;
+        Status.Text = "Seeking…";
+        Player.Position = target;
+        if (!clock.IsEnabled)
+        {
+            seekTarget = null;
+            Status.Text = "";
+        }
+    }
+
+    private void StopStream()
+    {
+        clock.Stop();
+        seekDelay.Stop();
+        startupDelay.Stop();
+        opening = ready = primed = false;
+        dragging = buffering = playing = false;
+        seekTarget = null;
+        var stream = playback;
+        playback = null;
+        Player.Close();
+        Player.Source = null;
+        Player.Opacity = 1;
+        Player.IsMuted = false;
+        stream?.Dispose();
+    }
+
+    private void ClosePlayer()
+    {
+        if (viewedClip == null) return;
+        ExitFullscreen();
+        HideOverlay();
+        StopStream();
+        viewedClip = null;
+        retryPosition = null;
+        Viewer.Visibility = Wpf.Visibility.Collapsed;
+        Clips.Visibility = RefreshButton.Visibility = Wpf.Visibility.Visible;
+        Status.Text = ClipTitle.Text = TimeLabel.Text = "";
+        BackLabel.Text = "All groups";
+        Progress.Value = 0;
+    }
+
+    private void Speed_Changed(object sender, C.SelectionChangedEventArgs e)
+    {
+        if (Player != null && PlaybackSpeed.SelectedIndex >= 0)
+            Player.SpeedRatio = (PlaybackSpeed.SelectedIndex + 1) * .25;
+    }
+
+    private void ShowOverlay()
+    {
+        PlaybackOverlay.Opacity = 1;
+        PlaybackOverlay.IsHitTestVisible = true;
+        overlayTimer.Stop();
+        overlayTimer.Start();
+    }
+
+    private void HideOverlay()
+    {
+        overlayTimer.Stop();
+        PlaybackOverlay.Opacity = 0;
+        PlaybackOverlay.IsHitTestVisible = false;
+    }
+
+    private void Video_Enter(object sender, System.Windows.Input.MouseEventArgs e) => ShowOverlay();
+    private void Video_Move(object sender, System.Windows.Input.MouseEventArgs e) => ShowOverlay();
+
+    private void Video_Leave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (fullscreen == null && !dragging && !Volume.IsMouseCaptureWithin && !PlaybackSpeed.IsDropDownOpen)
+            HideOverlay();
+    }
+
+    private void Video_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        PreviewSurface.Focus();
+        if (PlayButton.IsEnabled) Play_Click(sender, e);
+        e.Handled = true;
+    }
+
+    private void Fullscreen_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (fullscreen != null)
+        {
+            ExitFullscreen();
+            return;
+        }
+        if (!FullscreenButton.IsEnabled || playback == null) return;
+        var window = new Wpf.Window
+        {
+            Title = "ClipIt · Fullscreen", Background = Wpf.Media.Brushes.Black, WindowStyle = Wpf.WindowStyle.None,
+            ResizeMode = Wpf.ResizeMode.NoResize, ShowInTaskbar = true, Owner = Wpf.Window.GetWindow(this),
+            WindowStartupLocation = Wpf.WindowStartupLocation.CenterOwner, Width = 640, Height = 360
+        };
+        fullscreen = window;
+        window.SourceInitialized += (_, _) =>
+            System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(window).Handle).AddHook(Win32.FitMaximizedWindow);
+        window.PreviewKeyDown += Page_KeyDown;
+        window.Closing += (_, args) =>
+        {
+            if (fullscreen == null) return;
+            args.Cancel = true;
+            ExitFullscreen();
+        };
+        Viewer.Children.Remove(PreviewSurface);
+        window.Content = PreviewSurface;
+        window.Show();
+        window.WindowState = Wpf.WindowState.Maximized;
+        window.Activate();
+        PreviewSurface.Focus();
+        ShowOverlay();
+    }
+
+    private void ExitFullscreen()
+    {
+        if (fullscreen == null) return;
+        var window = fullscreen;
+        fullscreen = null;
+        window.Content = null;
+        Viewer.Children.Add(PreviewSurface);
+        window.Close();
+        if (VideoArea.IsMouseOver) ShowOverlay();
+        else HideOverlay();
+    }
+
+    private void Back_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (viewedClip != null) ClosePlayer();
+        else ShowGroups();
+    }
+
+    private void Page_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (viewedClip != null && Overlay.Visibility != Wpf.Visibility.Visible)
+        {
+            if (e.Key == Key.F && FullscreenButton.IsEnabled) Fullscreen_Click(sender, e);
+            else if (e.Key == Key.Space && PlayButton.IsEnabled && e.OriginalSource is not (C.Button or C.ComboBox)) Play_Click(sender, e);
+            else if (e.Key == Key.Escape && fullscreen != null) ExitFullscreen();
+            else if (e.Key != Key.Escape) return;
+            else Back_Click(sender, e);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key != Key.Escape) return;
+        if (operation != null) operation.Cancel();
+        else if (Overlay.Visibility == Wpf.Visibility.Visible) CloseDialog();
+        else if (current != null) Back_Click(sender, e);
+        else return;
+        e.Handled = true;
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        StopThumbnails();
+        operation?.Cancel();
+        ClosePlayer();
+    }
+}

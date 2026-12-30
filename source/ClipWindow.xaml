@@ -84,6 +84,16 @@
               <Button x:Name="LibraryNav" Style="{StaticResource LeftNavigation}" HorizontalContentAlignment="Left" Click="Library_Click" Padding="14,12" Margin="0,0,0,8" AutomationProperties.Name="Your Clips">
                 <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons" Foreground="#7B91AF" FontSize="16" Margin="0,0,11,0"/><TextBlock Text="Your Clips" Foreground="#93A5BF"/></StackPanel>
               </Button>
+              <Button x:Name="GroupsNav" Style="{StaticResource LeftNavigation}" HorizontalContentAlignment="Left" Click="Groups_Click" Padding="14,12" Margin="0,0,0,8" AutomationProperties.Name="Groups">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons" Foreground="#7B91AF" FontSize="16" Margin="0,0,11,0"/>
+                  <TextBlock Text="Groups" Foreground="#93A5BF" VerticalAlignment="Center"/>
+                  <Border x:Name="GroupsBadge" Visibility="Collapsed" Background="#377DF2" CornerRadius="9"
+                          MinWidth="18" Height="18" Margin="9,0,0,0" Padding="5,0">
+                    <TextBlock x:Name="GroupsCount" Foreground="White" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                </StackPanel>
+              </Button>
               <Button x:Name="FavoritesNav" Style="{StaticResource LeftNavigation}" HorizontalContentAlignment="Left" Click="Favorites_Click" Padding="14,12" AutomationProperties.Name="Favorites">
                 <StackPanel Orientation="Horizontal"><Path Width="16" Height="16" Stretch="Uniform" Stroke="#A9BDD9" StrokeThickness="1.35" StrokeLineJoin="Round" Margin="0,0,11,0" Data="M 8,1 L 10.2,5.5 15.2,6.2 11.6,9.7 12.4,14.7 8,12.3 3.6,14.7 4.4,9.7 0.8,6.2 5.8,5.5 Z"/><TextBlock Text="Favorites" Foreground="#93A5BF"/></StackPanel>
               </Button>
@@ -330,6 +340,7 @@
           </StackPanel>
         </ScrollViewer>
         <Border x:Name="LibraryHost" Grid.Column="1" Visibility="Collapsed"/>
+        <Border x:Name="GroupsHost" Grid.Column="1" Visibility="Collapsed"/>
         <ScrollViewer x:Name="GeneralSettingsPanel" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="30,24,30,24">
             <TextBlock Text="Settings" FontSize="27" FontWeight="SemiBold" Margin="0,0,0,24"/>

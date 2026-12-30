@@ -169,6 +169,7 @@ internal static class MediaTools
 
     internal static async Task PrepareShare(string path, string destination, CancellationToken token)
     {
+        if (File.Exists(destination)) throw new IOException("The sharing copy already exists.");
         var stamp = ClipStamp.Read(path);
         var info = await Probe(path, token);
         var mix = ClipFiles.ReadPlayback(path)?.Mix ?? info.Mix;
@@ -183,12 +184,26 @@ internal static class MediaTools
         {
             args.AddRange(["-map", $"0:a:{info.OriginalMixTrack ?? 0}", "-af", $"volume={Gain(mix.GameGain)}"]);
         }
-        args.AddRange(["-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "copy", "-c:a", "aac",
-            "-movflags", "+faststart", "-n", destination]);
-        var result = await Run("ffmpeg", args, token, 900);
+        // Fit inside 1080p without enlarging smaller clips. H.264 4:2:0 requires even dimensions.
+        args.AddRange(["-vf", "scale=w='min(iw,1920)':h='min(ih,1080)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+            "-pix_fmt", "yuv420p", "-b:v", "10M", "-maxrate", "10M", "-bufsize", "2M",
+            "-force_key_frames", "expr:gte(t,n_forced*1)", "-forced-idr", "1",
+            "-map_metadata", "-1", "-map_chapters", "-1",
+            "-c:a", "aac", "-movflags", "+faststart"]);
+        var result = await Run("ffmpeg", args.Concat(["-c:v", "h264_nvenc", "-preset", "p4", "-n", destination]), token, 900);
+        if (result.Exit != 0)
+        {
+            token.ThrowIfCancellationRequested();
+            Log.Write("Hardware group export unavailable; using software export: " + result.Error);
+            // A failed encoder can leave a partial file at the caller's unique temporary path.
+            File.Delete(destination);
+            result = await Run("ffmpeg", args.Concat(["-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-n", destination]), token, 1800);
+        }
         if (result.Exit != 0 || ClipStamp.Read(path) != stamp)
             throw new IOException("Could not prepare the sharing copy. Check that the clip is available and unchanged.");
         var output = await Probe(destination, token);
+        if (output.Width > 1920 || output.Height > 1080 || Math.Abs(output.Duration - info.Duration) > Math.Max(0.35, info.Duration * .01))
+            throw new IOException("Could not verify the sharing copy's resolution or duration.");
         if (output.AudioTracks != Math.Min(1, info.AudioTracks))
             throw new IOException("Could not verify the sharing copy's audio.");
     }

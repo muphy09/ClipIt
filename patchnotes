@@ -1,3 +1,23 @@
+## [v0.8.0]
+
+### What's New
+
+- Groups!
+    - Share clips between members inside of a 'Group'
+    - Clips are stored on the Group Host PC and are streamed from the host for viewing
+        - If a proxy is setup, Clips can also be viewed from proxy web address on any browser
+    - Clips can be uploaded to a group from 'Your Clips'
+    - Members of a group will establish an Icon and Color to represent their clip submissions
+    - Notifications in the Nav Tab indicate new clips that have been shared
+    - Group Clips are automatically uploaded in a lower bitrate & 1080p for space and streaming speed
+        - Uploading a clip does NOT remove it from your library or convert your master copy
+    - *As of now, hosting a group is limited to the developer. This can be expanded in the future
+
+### Bug Fixes
+
+- Hovering in Your Clips now displays the correct mouse cursor
+
+
 ## [v0.7.1]
 
 ### What's New

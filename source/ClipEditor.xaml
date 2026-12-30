@@ -3,12 +3,12 @@
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid x:Name="EditorHeader" Height="60" Margin="0,0,0,14">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <Button x:Name="BackButton" Content="&#xE72B;" FontFamily="Segoe Fluent Icons" FontSize="16" Width="36" Height="36" VerticalAlignment="Center" Style="{StaticResource Quiet}" Click="Back_Click" Padding="8" Margin="0,0,12,0" ToolTip="Back" AutomationProperties.Name="Back"/>
       <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
         <DockPanel x:Name="NameDisplay" HorizontalAlignment="Left"><Button x:Name="RenameButton" DockPanel.Dock="Right" Content="&#xE70F;" FontFamily="Segoe Fluent Icons" Style="{StaticResource Quiet}" Padding="7" Click="Rename_Click" AutomationProperties.Name="Rename clip" ToolTip="Rename clip"/><TextBlock x:Name="ClipTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel>
         <TextBox x:Name="NameEdit" Visibility="Collapsed" KeyDown="Name_KeyDown" LostKeyboardFocus="Name_Blurred" AutomationProperties.Name="Clip name"/>
-        <TextBlock x:Name="ClipDetails" Style="{StaticResource MutedText}" Margin="0,3,0,0"/>
+        <TextBlock x:Name="ClipDetails" Style="{StaticResource MutedText}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
       </StackPanel>
       <Grid x:Name="HeaderStatus" Grid.Column="2" Height="52" Margin="8,0,16,0" VerticalAlignment="Center">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -18,6 +18,7 @@
       </Grid>
       <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
         <Button x:Name="FavoriteButton" ToolTip="Mark as Favorite" AutomationProperties.Name="Mark as Favorite" Click="Favorite_Click" Padding="12,9" Margin="0,0,8,0"><Path x:Name="FavoriteIcon" Width="16" Height="16" Stretch="Uniform" Stroke="#A9BDD9" StrokeThickness="1.35" StrokeLineJoin="Round" Data="M 8,1 L 10.2,5.5 15.2,6.2 11.6,9.7 12.4,14.7 8,12.3 3.6,14.7 4.4,9.7 0.8,6.2 5.8,5.5 Z"/></Button>
+        <Button x:Name="UploadButton" Content="Upload to Group" Click="Upload_Click" Padding="12,9" Margin="0,0,8,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True"/>
         <Button x:Name="ExplorerButton" Content="Open in Explorer" Click="Explorer_Click" Padding="12,9"/>
         <Button x:Name="DragButton" Content="Drag clip ↗" PreviewMouseLeftButtonDown="Drag_Down" PreviewMouseMove="Drag_Move" ToolTip="Drag this saved file into another app or folder." Padding="12,9" Margin="8,0,0,0"/>
       </StackPanel>

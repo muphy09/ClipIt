@@ -20,6 +20,7 @@
     <PackageReference Include="Velopack" Version="1.2.161" />
     <Resource Include="Assets\ClipIt-logo.png" />
     <Resource Include="Assets\ClipIt.ico" />
+    <Resource Include="Assets\Profiles\*.png" />
     <Content Include="..\patchnotes" Link="patchnotes" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

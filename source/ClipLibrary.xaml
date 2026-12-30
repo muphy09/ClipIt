@@ -45,52 +45,8 @@
           <Button Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Style="{StaticResource FavoriteStar}" Click="Favorite_Click"/>
         </Grid>
       </DataTemplate>
-      <Style x:Key="LibraryCard" TargetType="ListBoxItem">
-        <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Stretch"/>
-        <Setter Property="Foreground" Value="#EFF4FC"/><Setter Property="Padding" Value="12"/><Setter Property="Margin" Value="0,0,0,10"/>
-        <Setter Property="Template">
-          <Setter.Value>
-            <ControlTemplate TargetType="ListBoxItem">
-              <Border x:Name="Card" Background="#121D2C" BorderBrush="#24354C" BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}">
-                <Grid>
-                  <ContentPresenter x:Name="CardContent"/>
-                  <StackPanel x:Name="DeleteStatus" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                    <Grid x:Name="DeleteSpinner" Width="28" Height="28" RenderTransformOrigin="0.5,0.5" HorizontalAlignment="Center">
-                      <Grid.RenderTransform><RotateTransform/></Grid.RenderTransform>
-                      <Ellipse Margin="2" Stroke="#657181" StrokeThickness="2"/>
-                      <Path Data="M 14,2 A 12,12 0 0 1 26,14" Stroke="#EFF4FC" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                    </Grid>
-                    <TextBlock Text="Deleting…" Foreground="#EFF4FC" FontSize="12" FontWeight="SemiBold" Margin="0,6,0,0" HorizontalAlignment="Center"/>
-                  </StackPanel>
-                </Grid>
-              </Border>
-              <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="#4D7CB8"/><Setter TargetName="Card" Property="Background" Value="#17273C"/></Trigger>
-                <Trigger Property="IsSelected" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="#4D8DFF"/></Trigger>
-                <DataTrigger Binding="{Binding IsLegacy}" Value="True">
-                  <Setter TargetName="Card" Property="Background" Value="#292C31"/>
-                  <Setter TargetName="Card" Property="BorderBrush" Value="#42464D"/>
-                </DataTrigger>
-                <Trigger Property="AutomationProperties.ItemStatus" Value="Deleting">
-                  <Setter TargetName="Card" Property="Background" Value="#21252C"/>
-                  <Setter TargetName="Card" Property="BorderBrush" Value="#39404A"/>
-                  <Setter TargetName="CardContent" Property="Opacity" Value="0.22"/>
-                  <Setter TargetName="DeleteStatus" Property="Visibility" Value="Visible"/>
-                  <Trigger.EnterActions>
-                    <BeginStoryboard x:Name="SpinWhileDeleting">
-                      <Storyboard>
-                        <DoubleAnimation Storyboard.TargetName="DeleteSpinner" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" To="360" Duration="0:0:0.9" RepeatBehavior="Forever"/>
-                      </Storyboard>
-                    </BeginStoryboard>
-                  </Trigger.EnterActions>
-                  <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="SpinWhileDeleting"/></Trigger.ExitActions>
-                </Trigger>
-              </ControlTemplate.Triggers>
-            </ControlTemplate>
-          </Setter.Value>
-        </Setter>
-      </Style>
       <Style x:Key="ClipCard" TargetType="ListBoxItem" BasedOn="{StaticResource LibraryCard}">
+        <Setter Property="Cursor" Value="Hand"/>
         <Style.Triggers>
           <DataTrigger Binding="{Binding IsDeleting}" Value="True">
             <Setter Property="AutomationProperties.ItemStatus" Value="Deleting"/>
@@ -107,7 +63,7 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid Margin="0,0,0,22">
         <StackPanel><TextBlock x:Name="LibraryHeading" Text="Your Clips" FontSize="27" FontWeight="SemiBold"/><TextBlock x:Name="SummaryLabel" Text="Your moments, ready to make yours." Style="{StaticResource MutedText}" Margin="0,6,0,0"/></StackPanel>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><Button Content="Groups" Click="Groups_Click" Margin="0,0,8,0"/><Button Content="Open folder" Click="Folder_Click" Style="{StaticResource Quiet}"/><Button Content="Import clips" Click="Import_Click" Margin="8,0,0,0"/></StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><Button Content="Open folder" Click="Folder_Click" Style="{StaticResource Quiet}"/><Button Content="Import clips" Click="Import_Click" Margin="8,0,0,0"/></StackPanel>
       </Grid>
       <StackPanel Grid.Row="1" Margin="0,0,0,16">
         <DockPanel>
@@ -163,5 +119,6 @@
       <StackPanel Grid.Row="3" Margin="0,12,0,0"><TextBlock x:Name="LibraryMessage" Foreground="#9DB8DB" TextWrapping="Wrap" FontSize="12"/><TextBlock x:Name="PortalMessage" Foreground="#F5CCA0" TextWrapping="Wrap" FontSize="12"/><TextBlock x:Name="LibraryHint" Text="Newest first. Click to edit, right-click to copy or delete, or drag to another app." Foreground="#647F9F" FontSize="11" Margin="0,6,0,0"/></StackPanel>
     </Grid>
     <local:ClipEditor x:Name="Editor" Visibility="Collapsed" BackRequested="Editor_Back" FileChanged="Editor_Changed"/>
+    <local:GroupUpload x:Name="UploadOverlay" Visibility="Collapsed"/>
   </Grid>
 </UserControl>

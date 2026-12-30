@@ -29,6 +29,7 @@ public partial class ClipEditor : C.UserControl, IDisposable
     private Wpf.Window? fullscreen;
     private Wpf.Point dragStart;
     public bool Busy => rendering != null;
+    internal event Action<string>? UploadRequested;
     public event EventHandler? BackRequested;
     public event EventHandler<string>? FileChanged;
 
@@ -281,6 +282,14 @@ public partial class ClipEditor : C.UserControl, IDisposable
 
     private void SetControls(bool enabled)
     {
+        bool hasGroups = false;
+        if (enabled)
+        {
+            try { hasGroups = GroupClient.Memberships().Length > 0; }
+            catch (Exception ex) { Log.Write("Could not read group memberships: " + ex.Message); }
+        }
+        UploadButton.IsEnabled = enabled && hasGroups;
+        UploadButton.ToolTip = hasGroups ? "Upload a copy to a group" : "Create or join a group first";
         PlayButton.IsEnabled = Range.IsEnabled = DragButton.IsEnabled = FullscreenButton.IsEnabled = enabled;
         TrimButton.IsEnabled = RenameButton.IsEnabled = enabled && !isLinked;
         FavoriteButton.IsEnabled = MasterEnabled.IsEnabled = VolumeSlider.IsEnabled = PlaybackSpeed.IsEnabled = enabled;
@@ -290,6 +299,18 @@ public partial class ClipEditor : C.UserControl, IDisposable
     }
     private void Cancel_Click(object sender, Wpf.RoutedEventArgs e) => rendering?.Cancel();
     private void Back_Click(object sender, Wpf.RoutedEventArgs e) { if (!Busy) { CloseMedia(); BackRequested?.Invoke(this, EventArgs.Empty); } }
+    private void Upload_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        Pause();
+        UploadRequested?.Invoke(path);
+    }
+
+    internal void ShowUploadResult(string message)
+    {
+        if (message.Length != 0) EditorMessage.Text = message;
+        UploadButton.Focus();
+    }
+
     private void Explorer_Click(object sender, Wpf.RoutedEventArgs e)
     {
         try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true }); }

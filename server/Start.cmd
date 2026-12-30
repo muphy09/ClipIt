@@ -9,7 +9,7 @@ powershell -NoProfile -Command "if ($env:CLIPIT_BIND -notmatch '^(127\.0\.0\.1|1
 if errorlevel 1 goto invalid
 docker compose up -d --build
 if errorlevel 1 goto done
-powershell -NoProfile -Command "for ($i=0;$i -lt 30;$i++) { try { if ((Invoke-RestMethod ('http://' + $env:CLIPIT_BIND + ':5050/health') -TimeoutSec 2) -eq 'ClipIt Groups') { Write-Host ('Server: http://' + $env:CLIPIT_BIND + ':5050'); Write-Host 'Private host key (for creating groups only)'; Get-Content data/host.key; exit } } catch {}; Start-Sleep 1 }; docker compose logs --tail 20"
+powershell -NoProfile -Command "for ($i=0;$i -lt 30;$i++) { try { if ((Invoke-RestMethod ('http://' + $env:CLIPIT_BIND + ':5050/health') -TimeoutSec 2) -eq 'ClipIt Groups') { Write-Host ('Server: http://' + $env:CLIPIT_BIND + ':5050'); if (Test-Path data/creator.pub) { Write-Host 'Creator public key installed.' } else { Write-Host 'Group creation disabled. Install data/creator.pub to enable it.' }; exit } } catch {}; Start-Sleep 1 }; docker compose logs --tail 20"
 goto done
 :invalid
 echo Enter a private IPv4 address from the list above.

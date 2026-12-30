@@ -1,9 +1,40 @@
 namespace ClipIt.Groups;
 
 public record Invite(string Address, string Code);
-public record Membership(string Address, Guid Group, string Name, string Token, string? InviteCode);
-public record JoinRequest(string Member, string? GroupName);
-public record SharedClip(Guid Id, string Title, string Member, DateTimeOffset Shared, long Size)
+public static class GroupCode
+{
+    public const string PublicServer = "https://clips.bkummer.com";
+
+    // Use the first 80 random bits of the existing invite so older groups work too.
+    public static string Format(string invite)
+    {
+        string code = invite.Replace("-", "").ToUpperInvariant();
+        return string.Join("-", Enumerable.Range(0, 5).Select(i => code.Substring(i * 4, 4)));
+    }
+
+    public static string? Parse(string? input)
+    {
+        string code = (input ?? "").Replace("-", "").Replace(" ", "").ToUpperInvariant();
+        return code.Length == 20 && code.All(char.IsAsciiHexDigit) ? Format(code) : null;
+    }
+}
+public record Membership(string Address, Guid Group, string Name, string Token, string? InviteCode, bool IsOwner = false);
+public record GroupInfo(string Name, bool IsOwner);
+public record RenameGroup(string Name);
+public static class Profiles
+{
+    public static IReadOnlyList<string> Characters { get; } =
+        ["Fox", "Astronaut", "Dragon", "Cat", "Axolotl", "Robot", "Owl", "Ghost", "Bear", "Eagle"];
+    public static IReadOnlyList<string> Colors { get; } =
+        ["#FF974C", "#B4A7FF", "#86DB82", "#FFD559", "#FF99B9", "#75D7FA", "#F2C39B", "#CB93FA", "#E99F75", "#89E5D1"];
+}
+
+public record GroupMember(string Name, bool IsSelf, string? Avatar = null, string? Color = null, bool IsOwner = false);
+public record JoinRequest(string Member, string? GroupName, string? Avatar = null, string? Color = null);
+public record Identity(string Name, string Avatar, string Color);
+public record RenameClip(string Title);
+public record SharedClip(Guid Id, string Title, string Member, DateTimeOffset Shared, long Size,
+    string? Avatar = null, string? Color = null, long Sequence = 0, bool CanManage = false)
 {
     public override string ToString() => $"{Title}   ·   {Member}   ·   {Shared.LocalDateTime:g}   ·   {Size / 1048576d:F1} MB";
 }

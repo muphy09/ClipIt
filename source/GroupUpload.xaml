@@ -1,0 +1,44 @@
+<UserControl x:Class="ClipIt.GroupUpload"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="Upload_KeyDown">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Theme.xaml"/></ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <Grid Background="#AE0B1019">
+    <Border VerticalAlignment="Center" HorizontalAlignment="Center" Width="410" Background="#121D2C"
+            BorderThickness="1" BorderBrush="#324761" CornerRadius="12" Padding="24">
+      <StackPanel>
+        <TextBlock x:Name="Heading" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,16"/>
+        <ListBox x:Name="Destinations" MaxHeight="300" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource LibraryCard}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" PreviewMouseLeftButtonUp="Group_Click" KeyDown="Group_Key" AutomationProperties.Name="Choose a group">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Text="&#xE716;" FontFamily="Segoe Fluent Icons" FontSize="19" Foreground="#82B3FF" Margin="0,0,12,0"/>
+                <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons" Foreground="#82B3FF"/>
+                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Address}"/>
+              </DockPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <StackPanel x:Name="Details" Visibility="Collapsed">
+          <TextBlock x:Name="Destination" Foreground="#A9CCFF" TextTrimming="CharacterEllipsis" Margin="0,0,0,16"/>
+          <TextBlock Text="Clip name" Style="{StaticResource FieldLabel}"/>
+          <TextBox x:Name="TitleInput" AutomationProperties.Name="Clip name" MaxLength="200" TextChanged="Name_Changed"/>
+        </StackPanel>
+        <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="#A9CCFF" Margin="0,12,0,0"/>
+        <ProgressBar x:Name="Transfer" Height="6" Maximum="1" Visibility="Collapsed" Background="#263750" Foreground="#4D8DFF" BorderThickness="0" Margin="0,8,0,0"/>
+        <DockPanel Margin="0,16,0,0">
+          <Button x:Name="Back" DockPanel.Dock="Left" Content="Back" Style="{StaticResource Quiet}" Click="Back_Click" Visibility="Collapsed"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Cancel" Click="Cancel_Click" Style="{StaticResource Quiet}"/>
+            <Button x:Name="Upload" Content="Upload" Click="Upload_Click" Style="{StaticResource Primary}" Margin="8,0,0,0" Visibility="Collapsed"/>
+          </StackPanel>
+        </DockPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

@@ -1,0 +1,309 @@
+<UserControl x:Class="ClipIt.GroupsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:ClipIt"
+             PreviewKeyDown="Page_KeyDown">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Theme.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+      <local:ProfileImage x:Key="ProfileImage"/>
+      <Style x:Key="GroupList" TargetType="ListBox">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="ItemContainerStyle" Value="{StaticResource LibraryCard}"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ListBox">
+              <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}">
+                <ItemsPresenter/>
+              </ScrollViewer>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+        <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+      </Style>
+      <Style x:Key="Icon" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Segoe Fluent Icons"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="0,0,8,0"/>
+      </Style>
+      <Style x:Key="CardTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+      </Style>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <Grid>
+    <Grid x:Name="Browse" Margin="28,24">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+      <DockPanel Margin="0,0,0,22">
+        <StackPanel x:Name="GroupActions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="CreateButton" Content="Create Group" Style="{StaticResource Primary}" Click="Create_Click"/>
+          <Button Content="Join Group" Margin="8,0,0,0" Click="Join_Click"/>
+        </StackPanel>
+        <StackPanel x:Name="FolderActions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+          <Button Content="Identity" Click="Identity_Click" Margin="0,0,8,0"/>
+          <Button Click="Members_Click" AutomationProperties.Name="Members">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE716;" Style="{StaticResource Icon}"/><TextBlock Text="Members"/></StackPanel>
+          </Button>
+          <Button Click="Leave_Click" Margin="8,0,0,0" AutomationProperties.Name="Leave group">
+            <StackPanel Orientation="Horizontal">
+              <Path Width="16" Height="16" Stretch="Uniform" Stroke="#C2D4ED" StrokeThickness="1.4" StrokeLineJoin="Round"
+                    Margin="0,0,8,0" Data="M9,1 H1 V15 H9 M6,8 H15 M11,4 L15,8 11,12"/>
+              <TextBlock Text="Leave"/>
+            </StackPanel>
+          </Button>
+        </StackPanel>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="Heading" Text="Groups" FontSize="27" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="Summary" Style="{StaticResource MutedText}" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+      </DockPanel>
+      <DockPanel x:Name="FolderBar" Grid.Row="1" Margin="0,0,0,14" Visibility="Collapsed">
+        <Button x:Name="RefreshButton" DockPanel.Dock="Right" Content="Refresh" Click="Refresh_Click" Style="{StaticResource Quiet}"/>
+        <Button x:Name="BackButton" DockPanel.Dock="Left" Click="Back_Click" Style="{StaticResource Quiet}">
+          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72B;" Style="{StaticResource Icon}"/><TextBlock x:Name="BackLabel" Text="All groups"/></StackPanel>
+        </Button>
+        <TextBlock x:Name="ClipTitle" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+      </DockPanel>
+      <ListBox x:Name="GroupsList" Grid.Row="2" Style="{StaticResource GroupList}" AutomationProperties.Name="Groups"
+               PreviewMouseLeftButtonUp="Card_Click" KeyDown="Card_Key" PreviewMouseRightButtonDown="Card_RightClick">
+        <ListBox.ContextMenu>
+          <ContextMenu Style="{StaticResource ClipContextMenu}" Opened="GroupMenu_Opened">
+            <MenuItem Header="Rename group" Style="{StaticResource ClipMenuItem}" Click="RenameGroup_Click"/>
+            <MenuItem Header="Delete group" Style="{StaticResource ClipMenuItem}" Foreground="#FF9C9C" Click="DeleteGroup_Click"/>
+          </ContextMenu>
+        </ListBox.ContextMenu>
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" Style="{StaticResource Icon}" Foreground="#7B91AF"/>
+              <Border DockPanel.Dock="Left" Width="54" Height="54" CornerRadius="9" Background="#1D3453" Margin="0,0,16,0">
+                <TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons" Foreground="#84B7FF" FontSize="25" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding Name}" Style="{StaticResource CardTitle}"/>
+                <TextBlock Text="{Binding Address}" Style="{StaticResource MutedText}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+            </DockPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <ListBox x:Name="Clips" Grid.Row="2" Style="{StaticResource GroupList}" Visibility="Collapsed"
+               AutomationProperties.Name="Group clips" ScrollViewer.CanContentScroll="False"
+               PreviewMouseLeftButtonUp="Card_Click" KeyDown="Card_Key" PreviewMouseRightButtonDown="Card_RightClick">
+        <ListBox.ContextMenu>
+          <ContextMenu Style="{StaticResource ClipContextMenu}" Opened="ClipMenu_Opened">
+            <MenuItem Header="Rename" Style="{StaticResource ClipMenuItem}" Click="Rename_Click"/>
+            <MenuItem Header="Remove from group" Style="{StaticResource ClipMenuItem}" Foreground="#FF9C9C" Click="Remove_Click"/>
+          </ContextMenu>
+        </ListBox.ContextMenu>
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate><local:ClipTilePanel/></ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem" BasedOn="{StaticResource LibraryCard}">
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+          </Style>
+        </ListBox.ItemContainerStyle>
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <Grid>
+              <Border CornerRadius="9" Background="{Binding Color, TargetNullValue=#609CFA}" Opacity="0.23"/>
+              <Border CornerRadius="9" BorderThickness="1" BorderBrush="{Binding Color, TargetNullValue=#609CFA}" Opacity="0.8"/>
+              <Grid Margin="8">
+                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Border Background="#07101D" CornerRadius="6" ClipToBounds="True">
+                  <Grid>
+                    <TextBlock Text="Preview unavailable" Foreground="#93A9C8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Image Stretch="UniformToFill" Loaded="Thumbnail_Loaded"/>
+                  </Grid>
+                </Border>
+                <Grid Grid.Row="1" Margin="2,6,2,0">
+                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                  <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitle}" FontSize="14" ToolTip="{Binding Title}"/>
+                  <DockPanel Grid.Row="1" Margin="0,3,0,0">
+                    <Border DockPanel.Dock="Right" Width="22" Height="22" Margin="6,0,0,0" Background="{Binding Color, TargetNullValue=#609CFA}">
+                      <Grid>
+                        <TextBlock Text="&#xE77B;" FontFamily="Segoe Fluent Icons" Foreground="#151F34" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Avatar}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                        <Image Source="{Binding Avatar, Converter={StaticResource ProfileImage}}"/>
+                      </Grid>
+                    </Border>
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding Shared.LocalDateTime, StringFormat={}{0:d}}" Foreground="#D1DCEB" FontSize="11" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Member}" Foreground="#EFF4FC" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               FontSize="12" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Member}"/>
+                  </DockPanel>
+                </Grid>
+              </Grid>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <Grid x:Name="Viewer" Grid.Row="2" Visibility="Collapsed">
+        <Border x:Name="PreviewSurface" Focusable="True" Background="#050910" BorderBrush="#283A53"
+                BorderThickness="1" CornerRadius="10" ClipToBounds="True">
+          <Border.Resources>
+            <ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Theme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary>
+          </Border.Resources>
+          <Grid x:Name="VideoArea" Background="Transparent" MouseEnter="Video_Enter" MouseLeave="Video_Leave" MouseMove="Video_Move">
+            <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Manual" Stretch="Uniform" ScrubbingEnabled="True"
+                          MouseLeftButtonDown="Video_Click" MediaOpened="Player_Opened" MediaEnded="Player_Ended" MediaFailed="Player_Failed"
+                          BufferingStarted="Player_BufferingStarted" BufferingEnded="Player_BufferingEnded"/>
+            <TextBlock x:Name="PlayerPlaceholder" Foreground="#839DBE" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       IsHitTestVisible="False" Visibility="Collapsed"/>
+            <Border x:Name="PlaybackOverlay" Background="#E6142032" VerticalAlignment="Bottom" Padding="14,4" Margin="8"
+                    CornerRadius="8" Opacity="0" IsHitTestVisible="False">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="PlayButton" Content="Play" Width="62" Click="Play_Click" Padding="8,7" VerticalAlignment="Center"/>
+                <TextBlock x:Name="TimeLabel" Grid.Column="1" VerticalAlignment="Center" Foreground="#B6D4FF" FontFamily="Consolas" Margin="12,0"/>
+                <Slider x:Name="Progress" Grid.Column="2" IsMoveToPointEnabled="True" ValueChanged="Progress_Changed"
+                        PreviewMouseLeftButtonDown="Progress_Down" PreviewMouseLeftButtonUp="Progress_Up"
+                        LostMouseCapture="Progress_LostCapture" AutomationProperties.Name="Playback position"/>
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="14,0,0,0">
+                  <TextBlock Text="&#xE767;" Style="{StaticResource Icon}"/>
+                  <Slider x:Name="Volume" Width="86" Maximum="1" Value="0.75" SmallChange="0.05" LargeChange="0.1"
+                          IsMoveToPointEnabled="True" AutomationProperties.Name="Master volume" ToolTip="Master volume"/>
+                </StackPanel>
+                <ComboBox x:Name="PlaybackSpeed" Grid.Column="4" Width="82" SelectedIndex="3" SelectionChanged="Speed_Changed"
+                          AutomationProperties.Name="Playback speed" ToolTip="Playback speed" Margin="10,0" VerticalAlignment="Center">
+                  <ComboBoxItem Content=".25x"/><ComboBoxItem Content=".50x"/><ComboBoxItem Content=".75x"/>
+                  <ComboBoxItem Content="1.00x"/><ComboBoxItem Content="1.25x"/><ComboBoxItem Content="1.50x"/>
+                  <ComboBoxItem Content="1.75x"/><ComboBoxItem Content="2.0x"/>
+                </ComboBox>
+                <Button x:Name="FullscreenButton" Grid.Column="5" Content="&#xE740;" FontFamily="Segoe Fluent Icons" Click="Fullscreen_Click"
+                        AutomationProperties.Name="Fullscreen" ToolTip="Fullscreen · Esc to return" Padding="10,7" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+          </Grid>
+        </Border>
+      </Grid>
+      <DockPanel Grid.Row="3" Margin="0,10,0,0">
+        <Button x:Name="CancelTransfer" DockPanel.Dock="Right" Content="Cancel" Click="CancelTransfer_Click" Visibility="Collapsed"/>
+        <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource MutedText}"/>
+      </DockPanel>
+    </Grid>
+    <Grid x:Name="Overlay" KeyboardNavigation.TabNavigation="Cycle" Background="#B00B1019" Visibility="Collapsed">
+      <Border Background="#121D2C" BorderBrush="#324761" BorderThickness="1" CornerRadius="12" Padding="24"
+              VerticalAlignment="Center" HorizontalAlignment="Center" Width="440">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+          <TextBlock x:Name="DialogTitle" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,18" TextTrimming="CharacterEllipsis"/>
+          <StackPanel x:Name="Setup">
+            <StackPanel x:Name="ProfileFields">
+              <TextBlock Text="Name" Style="{StaticResource FieldLabel}"/>
+              <TextBox x:Name="Member" MaxLength="64" Margin="0,0,0,12"/>
+              <TextBlock Text="Profile icon" Style="{StaticResource FieldLabel}"/>
+              <ListBox x:Name="AvatarPicker" AutomationProperties.Name="Profile icon" Margin="0,0,0,12"
+                       Background="Transparent" BorderThickness="0">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate><UniformGrid Columns="5"/></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                  <Style TargetType="ListBoxItem">
+                    <Setter Property="AutomationProperties.Name" Value="{Binding}"/>
+                    <Setter Property="ToolTip" Value="{Binding}"/>
+                    <Setter Property="Template">
+                      <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                          <Border x:Name="Frame" BorderThickness="3" CornerRadius="9" Padding="3"
+                                  Background="Transparent" HorizontalAlignment="Center">
+                            <Border Background="{Binding SelectedItem, ElementName=ColorPicker}"><Image Width="46" Height="46" Source="{Binding Converter={StaticResource ProfileImage}}"/></Border>
+                          </Border>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                              <Setter TargetName="Frame" Property="BorderBrush" Value="#58779B"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                              <Setter TargetName="Frame" Property="BorderBrush" Value="White"/>
+                            </Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Setter.Value>
+                    </Setter>
+                  </Style>
+                </ListBox.ItemContainerStyle>
+              </ListBox>
+              <TextBlock Text="Color" Style="{StaticResource FieldLabel}"/>
+              <ListBox x:Name="ColorPicker" AutomationProperties.Name="Profile color" Background="Transparent" BorderThickness="0" Margin="0,0,0,12">
+                <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="10"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                  <Style TargetType="ListBoxItem">
+                    <Setter Property="Cursor" Value="Hand"/>
+                    <Setter Property="Template">
+                      <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                          <Border x:Name="Swatch" Width="30" Height="30" CornerRadius="5" Background="{Binding}" BorderThickness="2" BorderBrush="Transparent">
+                            <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="Segoe Fluent Icons" Foreground="#151F34" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                          </Border>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Swatch" Property="BorderBrush" Value="#A9BDD9"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Swatch" Property="BorderBrush" Value="White"/><Setter TargetName="Check" Property="Visibility" Value="Visible"/></Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Setter.Value>
+                    </Setter>
+                  </Style>
+                </ListBox.ItemContainerStyle>
+              </ListBox>
+            </StackPanel>
+            <StackPanel x:Name="CreateFields">
+              <TextBlock Text="Group name" Style="{StaticResource FieldLabel}"/>
+              <TextBox x:Name="GroupName" MaxLength="64" Margin="0,0,0,12"/>
+            </StackPanel>
+            <StackPanel x:Name="JoinFields">
+              <TextBlock Text="Group Code" Style="{StaticResource FieldLabel}"/>
+              <TextBox x:Name="Code" MaxLength="2048" TextWrapping="Wrap" MaxHeight="100" VerticalScrollBarVisibility="Auto"/>
+            </StackPanel>
+          </StackPanel>
+          <StackPanel x:Name="CodePanel" Margin="0,0,0,12">
+            <TextBlock Text="Group Code" Style="{StaticResource FieldLabel}"/>
+            <TextBox x:Name="GroupCodeDisplay" IsReadOnly="True" FontFamily="Consolas" FontSize="17" TextAlignment="Center"/>
+          </StackPanel>
+          <ListBox x:Name="Members" MaxHeight="260" Style="{StaticResource GroupList}" AutomationProperties.Name="Members">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <DockPanel>
+                  <Grid DockPanel.Dock="Left" Width="32" Height="32" Background="{Binding Color, TargetNullValue=#609CFA}" Margin="0,0,10,0">
+                    <TextBlock Text="&#xE77B;" FontFamily="Segoe Fluent Icons" Foreground="#151F34" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Avatar}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                    <Image Source="{Binding Avatar, Converter={StaticResource ProfileImage}}"/>
+                  </Grid>
+                  <TextBlock DockPanel.Dock="Right" Text="You" Foreground="#84B7FF">
+                    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsSelf}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                  </TextBlock>
+                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock x:Name="Question" TextWrapping="Wrap" Foreground="#BECBDD"/>
+          <TextBox x:Name="RenameInput" MaxLength="200" AutomationProperties.Name="Name" KeyDown="Rename_Key" Visibility="Collapsed"/>
+          <TextBlock x:Name="DialogStatus" TextWrapping="Wrap" Foreground="#FFB1B1" Margin="0,8,0,0"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button x:Name="InviteButton" Content="Copy Group Code" Click="Copy_Click" Margin="0,0,8,0"/>
+            <Button x:Name="VerifyOwner" Content="Verify owner" Click="VerifyOwner_Click" Margin="0,0,8,0" Visibility="Collapsed"/>
+            <Button x:Name="Dismiss" Content="Cancel" Click="Dismiss_Click" Style="{StaticResource Quiet}"/>
+            <Button x:Name="Confirm" Style="{StaticResource Primary}" Margin="8,0,0,0" Click="Confirm_Click"/>
+          </StackPanel>
+        </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

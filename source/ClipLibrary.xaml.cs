@@ -32,12 +32,19 @@ public partial class ClipLibrary : C.UserControl, IDisposable
     private bool showingTiles;
     private ClipItem? menuClip;
     private readonly HashSet<string> deleting = new(StringComparer.OrdinalIgnoreCase);
-    public bool Busy => Editor.Busy;
+    public bool Busy => Editor.Busy || UploadOverlay.Busy;
     internal event Action<bool>? GameViewPreferenceChanged;
     private readonly Dictionary<string, ClipItem> items = new(StringComparer.OrdinalIgnoreCase);
     public ClipLibrary()
     {
         InitializeComponent(); ClipsList.ItemsSource = clips;
+        Editor.UploadRequested += OpenUpload;
+        UploadOverlay.Finished += message =>
+        {
+            Editor.IsEnabled = Dashboard.IsEnabled = true;
+            if (Editor.IsVisible) Editor.ShowUploadResult(message);
+            else LibraryMessage.Text = message;
+        };
         listPanel = ClipsList.ItemsPanel;
         listTemplate = ClipsList.ItemTemplate;
         refreshTimer.Tick += async (_, _) => { refreshTimer.Stop(); await Reload(); };
@@ -261,12 +268,29 @@ public partial class ClipLibrary : C.UserControl, IDisposable
         if (menu.Tag is not ClipItem item || deleting.Contains(item.Path) || Editor.Busy) menu.IsOpen = false;
         else RenameMenuItem.IsEnabled = DeleteMenuItem.IsEnabled = !item.IsLinked;
     }
-    private void Groups_Click(object sender, Wpf.RoutedEventArgs e) => OpenGroups(null);
-    private void ShareGroup_Click(object sender, Wpf.RoutedEventArgs e) => OpenGroups(MenuClip?.Path);
-
-    private void OpenGroups(string? path)
+    private void ShareGroup_Click(object sender, Wpf.RoutedEventArgs e)
     {
-        new GroupsWindow(path) { Owner = Wpf.Window.GetWindow(this) }.ShowDialog();
+        if (MenuClip is { } clip) OpenUpload(clip.Path);
+    }
+    private void OpenUpload(string path)
+    {
+        try
+        {
+            var groups = GroupClient.Memberships();
+            if (groups.Length == 0)
+            {
+                LibraryMessage.Text = "Create or join a group first.";
+                return;
+            }
+            Editor.IsEnabled = Dashboard.IsEnabled = false;
+            UploadOverlay.Open(path, groups);
+        }
+        catch (Exception ex)
+        {
+            Editor.IsEnabled = Dashboard.IsEnabled = true;
+            if (Editor.IsVisible) Editor.ShowUploadResult(ex.Message);
+            else LibraryMessage.Text = ex.Message;
+        }
     }
 
     private ClipItem? MenuClip => ClipsList.ContextMenu.Tag as ClipItem;
@@ -418,7 +442,7 @@ public partial class ClipLibrary : C.UserControl, IDisposable
     }
     public async Task OpenClip(string path)
     {
-        if (Editor.Busy || deleting.Contains(path)) return;
+        if (Busy || deleting.Contains(path)) return;
         if (items.TryGetValue(path, out var item)) item.PreviewCancellation?.Cancel();
         Dashboard.Visibility = Wpf.Visibility.Collapsed; Editor.Visibility = Wpf.Visibility.Visible;
         bool recording = item is { IsRecording: true };
@@ -427,7 +451,8 @@ public partial class ClipLibrary : C.UserControl, IDisposable
     }
     public void ShowDashboard()
     {
-        if (Editor.Busy) return;
+        if (Busy) return;
+        if (UploadOverlay.Visibility == Wpf.Visibility.Visible) UploadOverlay.Cancel();
         Editor.CloseMedia(); Editor.Visibility = Wpf.Visibility.Collapsed;
         Dashboard.Visibility = Wpf.Visibility.Visible; Refresh();
     }
@@ -505,12 +530,12 @@ public partial class ClipLibrary : C.UserControl, IDisposable
     }
     private void Library_DragOver(object sender, Wpf.DragEventArgs e)
     {
-        e.Effects = e.Data.GetData(Wpf.DataFormats.FileDrop) is string[] files && !Editor.Busy && files.Any(CanImport) ? Wpf.DragDropEffects.Copy : Wpf.DragDropEffects.None;
+        e.Effects = e.Data.GetData(Wpf.DataFormats.FileDrop) is string[] files && !Busy && files.Any(CanImport) ? Wpf.DragDropEffects.Copy : Wpf.DragDropEffects.None;
         e.Handled = true;
     }
     private async void Library_Drop(object sender, Wpf.DragEventArgs e)
     {
-        if (e.Data.GetData(Wpf.DataFormats.FileDrop) is string[] files && !Editor.Busy) await Import(files);
+        if (e.Data.GetData(Wpf.DataFormats.FileDrop) is string[] files && !Busy) await Import(files);
         e.Handled = true;
     }
     private async Task Import(IEnumerable<string> files)
@@ -546,7 +571,7 @@ public partial class ClipLibrary : C.UserControl, IDisposable
         catch { return false; }
     }
     public void PausePlayback() => Editor.Suspend();
-    public void Dispose() { disposed = true; ++generation; lifetime.Cancel(); watcher?.Dispose(); portalWatcher?.Dispose(); recordingsWatcher?.Dispose(); refreshTimer.Stop(); Editor.Dispose(); }
+    public void Dispose() { UploadOverlay.Cancel(); disposed = true; ++generation; lifetime.Cancel(); watcher?.Dispose(); portalWatcher?.Dispose(); recordingsWatcher?.Dispose(); refreshTimer.Stop(); Editor.Dispose(); }
 
     private sealed class ClipItem : INotifyPropertyChanged
     {

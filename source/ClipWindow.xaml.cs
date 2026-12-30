@@ -32,6 +32,8 @@ public partial class ClipWindow : Wpf.Window
     private bool capturingShortcut;
     private string lastPath = "";
     private ClipLibrary? library;
+    private GroupsPage? groups;
+    private readonly GroupNotifications groupNotifications;
     private readonly AppUpdates updates = new();
     private readonly RecordingOverlay recordingOverlay = new();
     private readonly RecordingOverlay separateRecordingOverlay = new();
@@ -148,6 +150,7 @@ public partial class ClipWindow : Wpf.Window
         tray.DoubleClick += (_, _) => ShowSettings();
         recorder.Message += OnRecorderMessage;
         timer.Tick += (_, _) => Tick();
+        groupNotifications = new GroupNotifications(UpdateGroupsBadge);
         SourceInitialized += (_, _) =>
         {
             handle = new WindowInteropHelper(this).Handle;
@@ -170,6 +173,7 @@ public partial class ClipWindow : Wpf.Window
             recordingRegistered = Win32.RegisterHotKey(handle, recordingHotkeyId, settings.Recording.Modifiers | 0x4000, settings.Recording.Key);
             if (!recordingRegistered) RecordingStatus.Text = "The recording shortcut is already in use. Choose another shortcut.";
             timer.Start();
+            groupNotifications.Start();
         };
         SystemEvents.PowerModeChanged += PowerChanged;
         SystemEvents.DisplaySettingsChanged += DisplayChanged;
@@ -193,7 +197,11 @@ public partial class ClipWindow : Wpf.Window
         RecordingPanel.IsVisibleChanged += (_, _) => { if (!RecordingPanel.IsVisible) StopMicTest(); };
         StateChanged += (_, _) =>
         {
-            if (WindowState == Wpf.WindowState.Minimized) StopMicTest();
+            if (WindowState == Wpf.WindowState.Minimized)
+            {
+                StopMicTest();
+                groups?.PausePlayback();
+            }
             else ShowPendingPatchNotes();
         };
     }
@@ -578,6 +586,7 @@ public partial class ClipWindow : Wpf.Window
             library = new ClipLibrary();
             library.RestoreGameView(settings.GameTileView);
             library.GameViewPreferenceChanged += SaveGameView;
+
             LibraryHost.Child = library;
         }
         UpdateLibraryFolder();
@@ -586,6 +595,30 @@ public partial class ClipWindow : Wpf.Window
         else library.ShowDashboard();
         SelectPage(LibraryHost, favorites ? FavoritesNav : LibraryNav);
     }
+    private void UpdateGroupsBadge(int count)
+    {
+        GroupsBadge.Visibility = count > 0 ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        GroupsCount.Text = count.ToString(CultureInfo.CurrentCulture);
+        Wpf.Automation.AutomationProperties.SetName(GroupsNav, count > 0 ? $"Groups, {count} unseen clips" : "Groups");
+    }
+
+    private void Groups_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        groupNotifications.MarkSeen();
+        ShowGroups();
+    }
+
+    private void ShowGroups()
+    {
+        if (groups == null)
+        {
+            groups = new GroupsPage();
+            GroupsHost.Child = groups;
+        }
+        SelectPage(GroupsHost, GroupsNav);
+        groups.ShowGroups();
+    }
+
     private void SaveGameView(bool tiles)
     {
         var updated = settings with { GameTileView = tiles };
@@ -597,9 +630,9 @@ public partial class ClipWindow : Wpf.Window
     private void SelectPage(Wpf.FrameworkElement page, System.Windows.Controls.Button navigation)
     {
         if (page != LibraryHost) library?.PausePlayback();
-        foreach (var panel in new Wpf.FrameworkElement[] { CapturePanel, RecordingPanel, LibraryHost, GeneralSettingsPanel })
+        foreach (var panel in new Wpf.FrameworkElement[] { CapturePanel, RecordingPanel, LibraryHost, GroupsHost, GeneralSettingsPanel })
             panel.Visibility = panel == page ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
-        foreach (var button in new[] { CaptureNav, RecordingNav, LibraryNav, FavoritesNav, SettingsNav })
+        foreach (var button in new[] { CaptureNav, RecordingNav, LibraryNav, GroupsNav, FavoritesNav, SettingsNav })
         {
             button.Background = button == navigation ? Brush("#14294A") : Media.Brushes.Transparent;
             button.BorderBrush = button == navigation ? Brush("#244876") : Media.Brushes.Transparent;
@@ -737,6 +770,8 @@ public partial class ClipWindow : Wpf.Window
         source?.RemoveHook(Win32.FitMaximizedWindow);
         SystemEvents.PowerModeChanged -= PowerChanged; SystemEvents.DisplaySettingsChanged -= DisplayChanged;
         session.Dispose(); recorder.Dispose(); tray.Visible = false; var icon = tray.Icon; var menu = tray.ContextMenuStrip; tray.Dispose(); icon?.Dispose(); menu?.Dispose();
+        groupNotifications.Dispose();
+        groups?.Dispose();
         library?.Dispose();
         recordingOverlay.Close(); separateRecordingOverlay.Close(); captureChime.Dispose();
     }
