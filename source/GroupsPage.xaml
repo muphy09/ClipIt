@@ -70,13 +70,19 @@
           <TextBlock x:Name="Summary" Style="{StaticResource MutedText}" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
       </DockPanel>
-      <DockPanel x:Name="FolderBar" Grid.Row="1" Margin="0,0,0,14" Visibility="Collapsed">
-        <Button x:Name="RefreshButton" DockPanel.Dock="Right" Content="Refresh" Click="Refresh_Click" Style="{StaticResource Quiet}"/>
-        <Button x:Name="BackButton" DockPanel.Dock="Left" Click="Back_Click" Style="{StaticResource Quiet}">
+      <Grid x:Name="FolderBar" Grid.Row="1" Margin="0,0,0,14" Visibility="Collapsed">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" MinWidth="144"/>
+          <ColumnDefinition Width="3*"/>
+          <ColumnDefinition Width="*" MinWidth="144"/>
+        </Grid.ColumnDefinitions>
+        <Button x:Name="RefreshButton" Grid.Column="2" HorizontalAlignment="Right" Content="Refresh" Click="Refresh_Click" Style="{StaticResource Quiet}"/>
+        <Button x:Name="BackButton" HorizontalAlignment="Left" Padding="10,8" Click="Back_Click" Style="{StaticResource Quiet}">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72B;" Style="{StaticResource Icon}"/><TextBlock x:Name="BackLabel" Text="All groups"/></StackPanel>
         </Button>
-        <TextBlock x:Name="ClipTitle" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
-      </DockPanel>
+        <TextBlock x:Name="ClipTitle" Grid.Column="1" VerticalAlignment="Center" TextAlignment="Center"
+                   FontSize="22" FontWeight="Bold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+      </Grid>
       <ListBox x:Name="GroupsList" Grid.Row="2" Style="{StaticResource GroupList}" AutomationProperties.Name="Groups" ScrollViewer.CanContentScroll="False"
                PreviewMouseLeftButtonUp="Card_Click" KeyDown="Card_Key" PreviewMouseRightButtonDown="Card_RightClick">
         <ListBox.ContextMenu>
