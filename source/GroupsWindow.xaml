@@ -1,0 +1,47 @@
+<Window x:Class="ClipIt.GroupsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="ClipIt Groups" Width="720" Height="590"
+        WindowStartupLocation="CenterOwner" Background="#101926" Foreground="#EFF4FC">
+  <Grid Margin="22">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <StackPanel>
+      <TextBlock Text="Groups" FontSize="25" FontWeight="SemiBold"/>
+      <TextBlock Text="Your display name" Margin="0,10,0,4"/>
+      <TextBox x:Name="Member" MaxLength="64"/>
+      <Expander Header="Join or create a group" Foreground="#EFF4FC" Margin="0,12,0,8" x:Name="Setup">
+        <StackPanel Margin="0,8,0,0">
+          <TextBlock Text="Invite code"/>
+          <DockPanel Margin="0,4,0,10">
+            <Button DockPanel.Dock="Right" Content="Join" Click="Join" Margin="8,0,0,0"/>
+            <TextBox x:Name="Code"/>
+          </DockPanel>
+          <TextBlock Text="Host setup · Use a private network for local testing"/>
+          <TextBox x:Name="Address" Text="http://127.0.0.1:5050" Margin="0,4"/>
+          <TextBlock Text="Private host key" Margin="0,4"/><PasswordBox x:Name="HostKey" ToolTip="Private host key"/>
+          <TextBlock Text="Group name" Margin="0,4"/><DockPanel Margin="0,4">
+            <Button DockPanel.Dock="Right" Content="Create group" Click="Create" Margin="8,0,0,0"/>
+            <TextBox x:Name="GroupName" MaxLength="64" ToolTip="Group name"/>
+          </DockPanel>
+        </StackPanel>
+      </Expander>
+    </StackPanel>
+    <DockPanel Grid.Row="1" Margin="0,8">
+      <Button DockPanel.Dock="Right" Content="Refresh" Click="Refresh" Margin="8,0,0,0"/>
+      <Button DockPanel.Dock="Right" x:Name="CopyInvite" Content="Copy invite" Click="Copy" Margin="8,0,0,0"/>
+      <ComboBox x:Name="GroupsList" DisplayMemberPath="Name" SelectionChanged="Selected"/>
+    </DockPanel>
+    <ListBox Grid.Row="2" x:Name="Clips" Background="#172334" Foreground="#EFF4FC" BorderThickness="0"/>
+    <StackPanel Grid.Row="3" Margin="0,12,0,0">
+      <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,0,0,8"/>
+      <StackPanel Orientation="Horizontal">
+        <Button Content="Play selected" Click="Play"/>
+        <Button x:Name="ShareButton" Content="Share clip" Click="Share" Margin="8,0,0,0"/>
+        <Button Content="Cancel" Click="Cancel" Margin="8,0,0,0"/>
+      </StackPanel>
+    </StackPanel>
+  </Grid>
+</Window>

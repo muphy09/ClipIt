@@ -107,7 +107,7 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid Margin="0,0,0,22">
         <StackPanel><TextBlock x:Name="LibraryHeading" Text="Your Clips" FontSize="27" FontWeight="SemiBold"/><TextBlock x:Name="SummaryLabel" Text="Your moments, ready to make yours." Style="{StaticResource MutedText}" Margin="0,6,0,0"/></StackPanel>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><Button Content="Open folder" Click="Folder_Click" Style="{StaticResource Quiet}"/><Button Content="Import clips" Click="Import_Click" Margin="8,0,0,0"/></StackPanel>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"><Button Content="Groups" Click="Groups_Click" Margin="0,0,8,0"/><Button Content="Open folder" Click="Folder_Click" Style="{StaticResource Quiet}"/><Button Content="Import clips" Click="Import_Click" Margin="8,0,0,0"/></StackPanel>
       </Grid>
       <StackPanel Grid.Row="1" Margin="0,0,0,16">
         <DockPanel>
@@ -131,6 +131,7 @@
         <ListBox x:Name="ClipsList" ItemContainerStyle="{StaticResource ClipCard}" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.ScrollChanged="Clips_ScrollChanged" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" PreviewMouseRightButtonDown="Clip_RightClick" PreviewMouseLeftButtonDown="Clip_MouseDown" PreviewMouseMove="Clip_MouseMove" PreviewMouseLeftButtonUp="Clip_MouseUp" KeyDown="Clip_Key" AutomationProperties.Name="Recorded clips">
           <ListBox.ContextMenu>
             <ContextMenu Style="{StaticResource ClipContextMenu}" Opened="ClipMenu_Opened">
+              <MenuItem Header="Share to group" Click="ShareGroup_Click" Style="{StaticResource ClipMenuItem}"/>
               <MenuItem Header="Copy" Click="Copy_Click" Style="{StaticResource ClipMenuItem}"/>
               <MenuItem x:Name="RenameMenuItem" Header="Rename" Click="Rename_Click" Style="{StaticResource ClipMenuItem}"/>
               <MenuItem x:Name="DeleteMenuItem" Header="Delete" Click="Delete_Click" Style="{StaticResource ClipMenuItem}" Foreground="#FF9C9C"/>

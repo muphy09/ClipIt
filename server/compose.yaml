@@ -1,0 +1,9 @@
+name: clipit-groups
+services:
+  server:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${CLIPIT_BIND:-127.0.0.1}:5050:8080"
+    volumes:
+      - ./data:/data
