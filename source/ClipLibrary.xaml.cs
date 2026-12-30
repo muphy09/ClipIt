@@ -137,8 +137,8 @@ public partial class ClipLibrary : C.UserControl, IDisposable
             foreach (var f in local.Files.Concat(recorded).Concat(linked.Files))
             {
                 if (next.ContainsKey(f.FullName)) continue;
-                bool isRecording = ClipFiles.IsInLibrary(f.FullName, defaultRecordings)
-                    || string.Equals(f.DirectoryName, recordings, StringComparison.OrdinalIgnoreCase);
+                bool isRecording = (ClipFiles.IsInLibrary(f.FullName, defaultRecordings)
+                    || string.Equals(f.DirectoryName, recordings, StringComparison.OrdinalIgnoreCase)) && !ClipFiles.FromGroup(f.FullName);
                 bool isLinked = !isRecording && !ClipFiles.IsInLibrary(f.FullName, directory);
                 string game = isRecording ? "Recordings" : isLinked ? ClipFiles.PortalGameName(f.FullName, portal) : ClipFiles.GameName(f.FullName, directory);
                 bool favorite = ClipFiles.IsFavorite(f.FullName, directory);
@@ -599,6 +599,7 @@ public partial class ClipLibrary : C.UserControl, IDisposable
                 PropertyChanged?.Invoke(this, new(nameof(IsRenaming)));
             }
         }
+        public bool FromGroup => ClipFiles.FromGroup(Path);
         public bool IsLegacy { get; private set; }
         public bool IsDeleting { get; private set; }
         public bool IsLinked { get; }

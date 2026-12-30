@@ -18,8 +18,13 @@ public static class GroupCode
         return code.Length == 20 && code.All(char.IsAsciiHexDigit) ? Format(code) : null;
     }
 }
-public record Membership(string Address, Guid Group, string Name, string Token, string? InviteCode, bool IsOwner = false);
-public record GroupInfo(string Name, bool IsOwner);
+public record Membership(string Address, Guid Group, string Name, string Token, string? InviteCode, bool IsOwner = false,
+    int? MemberCount = null, int? ClipCount = null)
+{
+    public string MembersLabel => MemberCount == 1 ? "1 member" : $"{MemberCount?.ToString() ?? "–"} members";
+    public string ClipsLabel => ClipCount == 1 ? "1 clip" : $"{ClipCount?.ToString() ?? "–"} clips";
+}
+public record GroupInfo(string Name, bool IsOwner, int? MemberCount = null, int? ClipCount = null);
 public record RenameGroup(string Name);
 public static class Profiles
 {
@@ -34,7 +39,7 @@ public record JoinRequest(string Member, string? GroupName, string? Avatar = nul
 public record Identity(string Name, string Avatar, string Color);
 public record RenameClip(string Title);
 public record SharedClip(Guid Id, string Title, string Member, DateTimeOffset Shared, long Size,
-    string? Avatar = null, string? Color = null, long Sequence = 0, bool CanManage = false, string? Game = null)
+    string? Avatar = null, string? Color = null, long Sequence = 0, bool CanManage = false, string? Game = null, bool? IsUploader = null)
 {
     public override string ToString() => $"{Title}   ·   {Member}   ·   {Shared.LocalDateTime:g}   ·   {Size / 1048576d:F1} MB";
 }

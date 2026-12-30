@@ -77,7 +77,7 @@
         </Button>
         <TextBlock x:Name="ClipTitle" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
       </DockPanel>
-      <ListBox x:Name="GroupsList" Grid.Row="2" Style="{StaticResource GroupList}" AutomationProperties.Name="Groups"
+      <ListBox x:Name="GroupsList" Grid.Row="2" Style="{StaticResource GroupList}" AutomationProperties.Name="Groups" ScrollViewer.CanContentScroll="False"
                PreviewMouseLeftButtonUp="Card_Click" KeyDown="Card_Key" PreviewMouseRightButtonDown="Card_RightClick">
         <ListBox.ContextMenu>
           <ContextMenu Style="{StaticResource ClipContextMenu}" Opened="GroupMenu_Opened">
@@ -85,16 +85,32 @@
             <MenuItem Header="Delete group" Style="{StaticResource ClipMenuItem}" Foreground="#FF9C9C" Click="DeleteGroup_Click"/>
           </ContextMenu>
         </ListBox.ContextMenu>
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate><local:ClipTilePanel FixedHeight="132"/></ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemContainerStyle>
+          <Style TargetType="ListBoxItem" BasedOn="{StaticResource LibraryCard}">
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Padding" Value="16"/>
+            <Setter Property="Cursor" Value="Hand"/>
+          </Style>
+        </ListBox.ItemContainerStyle>
         <ListBox.ItemTemplate>
           <DataTemplate>
             <DockPanel>
+              <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
+                <TextBlock Text="&#xE716;" Style="{StaticResource Icon}" Foreground="#84B7FF"/>
+                <TextBlock Text="{Binding MembersLabel}" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                <TextBlock Text="&#xE714;" Style="{StaticResource Icon}" Foreground="#84B7FF" Margin="18,0,8,0"/>
+                <TextBlock Text="{Binding ClipsLabel}" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+              </StackPanel>
               <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" Style="{StaticResource Icon}" Foreground="#7B91AF"/>
               <Border DockPanel.Dock="Left" Width="54" Height="54" CornerRadius="9" Background="#1D3453" Margin="0,0,16,0">
                 <TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons" Foreground="#84B7FF" FontSize="25" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
               <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="{Binding Name}" Style="{StaticResource CardTitle}"/>
-                <TextBlock Text="{Binding Address}" Style="{StaticResource MutedText}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis"/>
+
               </StackPanel>
             </DockPanel>
           </DataTemplate>
@@ -105,8 +121,9 @@
                PreviewMouseLeftButtonUp="Card_Click" KeyDown="Card_Key" PreviewMouseRightButtonDown="Card_RightClick">
         <ListBox.ContextMenu>
           <ContextMenu Style="{StaticResource ClipContextMenu}" Opened="ClipMenu_Opened">
-            <MenuItem Header="Rename" Style="{StaticResource ClipMenuItem}" Click="Rename_Click"/>
-            <MenuItem Header="Remove from group" Style="{StaticResource ClipMenuItem}" Foreground="#FF9C9C" Click="Remove_Click"/>
+            <MenuItem x:Name="SaveClipItem" Header="Save to Your Clips" Style="{StaticResource ClipMenuItem}" Click="SaveClip_Click"/>
+            <MenuItem x:Name="RenameClipItem" Header="Rename" Style="{StaticResource ClipMenuItem}" Click="Rename_Click"/>
+            <MenuItem x:Name="RemoveClipItem" Header="Remove from group" Style="{StaticResource ClipMenuItem}" Foreground="#FF9C9C" Click="Remove_Click"/>
           </ContextMenu>
         </ListBox.ContextMenu>
         <ListBox.ItemsPanel>
@@ -183,7 +200,7 @@
                 </Grid.ColumnDefinitions>
                 <Button x:Name="PlayButton" Content="Play" Width="62" Click="Play_Click" Padding="8,7" VerticalAlignment="Center"/>
                 <TextBlock x:Name="TimeLabel" Grid.Column="1" VerticalAlignment="Center" Foreground="#B6D4FF" FontFamily="Consolas" Margin="12,0"/>
-                <Slider x:Name="Progress" Grid.Column="2" IsMoveToPointEnabled="True" ValueChanged="Progress_Changed"
+                <Slider x:Name="Progress" Grid.Column="2" Height="40" Cursor="Hand" PreviewMouseMove="Progress_Move" ValueChanged="Progress_Changed"
                         PreviewMouseLeftButtonDown="Progress_Down" PreviewMouseLeftButtonUp="Progress_Up"
                         LostMouseCapture="Progress_LostCapture" AutomationProperties.Name="Playback position"/>
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="14,0,0,0">

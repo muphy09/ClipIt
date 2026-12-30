@@ -8,6 +8,7 @@ public sealed class ClipTilePanel : C.Panel
     private const double TargetWidth = 260;
     private const double Gap = 12;
 
+    public double FixedHeight { get; set; }
     public double CaptionHeight { get; set; } = 64;
 
     internal static (int Columns, Wpf.Size Tile) Layout(double width, double captionHeight = 64)
@@ -30,6 +31,7 @@ public sealed class ClipTilePanel : C.Panel
     {
         double width = double.IsInfinity(available.Width) ? TargetWidth : available.Width;
         var (columns, tile) = Layout(width, CaptionHeight);
+        if (FixedHeight > 0) tile.Height = FixedHeight;
         foreach (Wpf.UIElement child in InternalChildren) child.Measure(tile);
         int rows = (InternalChildren.Count + columns - 1) / columns;
         return new Wpf.Size(width, rows * tile.Height + Math.Max(0, rows - 1) * Gap);
@@ -38,6 +40,7 @@ public sealed class ClipTilePanel : C.Panel
     protected override Wpf.Size ArrangeOverride(Wpf.Size finalSize)
     {
         var (columns, tile) = Layout(finalSize.Width, CaptionHeight);
+        if (FixedHeight > 0) tile.Height = FixedHeight;
         for (int i = 0; i < InternalChildren.Count; i++)
         {
             double x = i % columns * (tile.Width + Gap);

@@ -135,6 +135,16 @@ internal static class ClipFiles
         return Path.Combine(Path.GetDirectoryName(path)!, name + ".mp4");
     }
 
+    public static bool FromGroup(string path) => File.Exists(LabelPath(path, "group"));
+
+    public static void SaveGroupClip(string temporary, string destination)
+    {
+        string marker = LabelPath(temporary, "group");
+        using (File.Open(marker, FileMode.CreateNew)) { }
+        try { Rename(temporary, destination); }
+        finally { RemoveMarker(marker); }
+    }
+
     public static void Rename(string path, string destination)
     {
         if (!string.Equals(destination, path, StringComparison.OrdinalIgnoreCase) && File.Exists(destination))
@@ -145,6 +155,8 @@ internal static class ClipFiles
         string gameMarker = LabelPath(destination, "game");
         string favoriteMarker = FavoritePath(destination);
         bool samePath = string.Equals(path, destination, StringComparison.OrdinalIgnoreCase);
+        string groupMarker = LabelPath(destination, "group");
+        bool createdGroup = false;
         bool createdTitle = false, createdGame = false, createdFavorite = false, createdPlayback = false;
         try
         {
@@ -152,6 +164,11 @@ internal static class ClipFiles
             {
                 using var file = File.Open(titleMarker, FileMode.CreateNew);
                 createdTitle = true;
+            }
+            if (!samePath && FromGroup(path))
+            {
+                File.Copy(LabelPath(path, "group"), groupMarker);
+                createdGroup = true;
             }
             if (!samePath && File.Exists(oldGameMarker))
             {
@@ -173,6 +190,7 @@ internal static class ClipFiles
         }
         catch
         {
+            if (createdGroup) RemoveMarker(groupMarker);
             if (createdTitle) RemoveMarker(titleMarker);
             if (createdGame) RemoveMarker(gameMarker);
             if (createdFavorite) RemoveMarker(favoriteMarker);
@@ -186,6 +204,7 @@ internal static class ClipFiles
     {
         RemoveMarker(LabelPath(path, "title"));
         RemoveMarker(LabelPath(path, "game"));
+        RemoveMarker(LabelPath(path, "group"));
         RemoveMarker(FavoritePath(path));
         RemoveMarker(PlaybackPath(path));
     }

@@ -13,6 +13,7 @@ public partial class ClipEditor : C.UserControl, IDisposable
 {
     private string path = "";
     private string libraryFolder = "";
+    private bool fromGroup;
     private string gameName = "";
     private bool isFavorite;
     private bool isLinked, isRecording;
@@ -71,6 +72,10 @@ public partial class ClipEditor : C.UserControl, IDisposable
         isLinked = linkedGame != null;
         isRecording = recording;
         isFavorite = ClipFiles.IsFavorite(file, library);
+        fromGroup = ClipFiles.FromGroup(file);
+        GameMixer.Visibility = DiscordMixer.Visibility = MicrophoneMixer.Visibility = MixerHint.Visibility =
+            fromGroup ? Wpf.Visibility.Collapsed : Wpf.Visibility.Visible;
+        GroupMixerHint.Visibility = fromGroup ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
         gameName = linkedGame ?? ClipFiles.GameName(file, library);
         UpdateFavoriteButton();
         UpdateSaveActions();
@@ -88,7 +93,7 @@ public partial class ClipEditor : C.UserControl, IDisposable
             ClipDetails.Text = $"{read.Width} × {read.Height}  ·  {MediaTools.Time(read.Duration)}  ·  {MediaTools.Gigabytes(read.Size)}";
             DurationLabel.Text = MediaTools.Time(read.Duration);
             var savedPlayback = ClipFiles.ReadPlayback(file);
-            var playbackMix = savedPlayback?.Mix ?? read.Mix;
+            var playbackMix = fromGroup ? new MixSettings() : savedPlayback?.Mix ?? read.Mix;
             loadingMix = true;
             MasterEnabled.IsChecked = savedPlayback?.MasterEnabled ?? true;
             VolumeSlider.Value = Math.Clamp(savedPlayback?.Master ?? .75, 0, 1);
@@ -106,7 +111,7 @@ public partial class ClipEditor : C.UserControl, IDisposable
             if (read.AudioTracks > 0)
             {
                 EditorMessage.Text = "Preparing audio…";
-                var preview = await MediaTools.ExtractStems(file, loading.Token, previewBoost: true, mixed: !read.HasStems, mixedTrack: read.OriginalMixTrack ?? 0);
+                var preview = await MediaTools.ExtractStems(file, loading.Token, previewBoost: true, mixed: fromGroup || !read.HasStems, mixedTrack: fromGroup ? 0 : read.OriginalMixTrack ?? 0);
                 if (current != generation) { preview.Dispose(); return; }
                 audioPreview = preview;
                 for (int i = 0; i < preview.Files.Length; i++) { stems[i].Open(new Uri(preview.Files[i])); stems[i].Pause(); }
@@ -152,7 +157,8 @@ public partial class ClipEditor : C.UserControl, IDisposable
     {
         if (loadingMix || GameEnabled == null || DiscordEnabled == null || MicrophoneEnabled == null) return;
         loadingMix = true;
-        GameEnabled.IsChecked = DiscordEnabled.IsChecked = MicrophoneEnabled.IsChecked = MasterEnabled.IsChecked == true;
+        if (!fromGroup)
+            GameEnabled.IsChecked = DiscordEnabled.IsChecked = MicrophoneEnabled.IsChecked = MasterEnabled.IsChecked == true;
         loadingMix = false;
         ApplyVolumes(); SavePlaybackSettings();
     }
@@ -270,11 +276,11 @@ public partial class ClipEditor : C.UserControl, IDisposable
         SetControls(false); BackButton.IsEnabled = false; CancelButton.Visibility = RenderProgress.Visibility = Wpf.Visibility.Visible; TrimButton.Content = "Saving…";
         EditorMessage.Text = "Saving your trim and mix… The original stays intact until the replacement is ready.";
         bool success = false;
-        try { await MediaTools.Trim(path, path, start, end, stamp, cts.Token, mix); success = true; FileChanged?.Invoke(this, path); }
+        try { await MediaTools.Trim(path, path, start, end, stamp, cts.Token, fromGroup ? null : mix); success = true; FileChanged?.Invoke(this, path); }
         catch (OperationCanceledException) { EditorMessage.Text = "Canceled. Your original clip has been kept."; }
         catch (Exception ex) { EditorMessage.Text = ex.Message; Log.Write("Editor: " + ex); }
         finally { rendering = null; cts.Dispose(); BackButton.IsEnabled = true; CancelButton.Visibility = RenderProgress.Visibility = Wpf.Visibility.Collapsed; TrimButton.Content = "Save trim"; }
-        string message = success ? "Trim and playback mix saved. Separate source tracks remain editable." : EditorMessage.Text;
+        string message = success ? fromGroup ? "Trim saved." : "Trim and playback mix saved. Separate source tracks remain editable." : EditorMessage.Text;
         if (success) ClipFiles.SavePlayback(path, ClipStamp.Read(path), mix, master, masterEnabled);
         await Open(path, libraryFolder, recording: isRecording);
         EditorMessage.Text = message;

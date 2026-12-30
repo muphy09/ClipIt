@@ -110,7 +110,7 @@ app.MapGet("/groups/{id:guid}/info", (Guid id, HttpContext context) =>
     {
         if (!groups.ContainsKey(id)) return Results.StatusCode(410);
         var group = Access(id, context);
-        return group == null ? Results.Unauthorized() : Results.Ok(new GroupInfo(group.Name, group.Owner == Token(context)));
+        return group == null ? Results.Unauthorized() : Results.Ok(new GroupInfo(group.Name, group.Owner == Token(context), group.Members.Count, group.Clips.Length));
     }
 });
 
@@ -133,7 +133,11 @@ app.MapGet("/groups/{id:guid}", (Guid id, HttpContext context) =>
     var group = Access(id, context);
     if (group == null) return Results.Unauthorized();
     string token = Token(context);
-    return Results.Ok(group.Clips.Select(item => item with { CanManage = group.CanManage(item.Id, token) }));
+    return Results.Ok(group.Clips.Select(item => item with
+    {
+        CanManage = group.CanManage(item.Id, token),
+        IsUploader = group.Uploaders?.GetValueOrDefault(item.Id) == token
+    }));
 });
 
 app.MapGet("/groups/{id:guid}/unseen", (Guid id, HttpContext context) =>
@@ -372,7 +376,7 @@ app.MapPost("/groups/{id:guid}/{clip:guid}", async (Guid id, Guid clip, string t
             File.Move(temp, Video(clip));
             try { Save(group with { Clips = [item, .. group.Clips], Uploaders = uploaders, Sequence = item.Sequence }); }
             catch { File.Delete(Video(clip)); throw; }
-            return Results.Ok(item with { CanManage = true });
+            return Results.Ok(item with { CanManage = true, IsUploader = true });
         }
     }
     finally

@@ -1,3 +1,17 @@
+## [v0.8.2]
+
+### What's New
+
+- Clips from Groups can be downloaded into personal Clips library
+    - Right click the clip inside of the group
+- Group List is now a Tile view
+
+### Bugfixes
+
+- Corrected the playhead when viewing a Group clip to be more generous about accuracy
+
+
+
 ## [v0.8.1]
 
 ### What's New

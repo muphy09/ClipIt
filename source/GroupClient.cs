@@ -70,6 +70,45 @@ internal static class GroupClient
         });
     }
 
+    internal static async Task<string> Download(Membership group, SharedClip clip, string library, CancellationToken token)
+    {
+        string game = string.IsNullOrWhiteSpace(clip.Game) ? "Unsorted" : clip.Game.Trim();
+        string folderName = AppTargets.FolderName(game).TrimEnd(' ', '.');
+        if (folderName.StartsWith(".clipit-", StringComparison.OrdinalIgnoreCase)) folderName = "_" + folderName;
+        string folder = Directory.EnumerateDirectories(Directory.CreateDirectory(library).FullName)
+            .Where(path => !Path.GetFileName(path).StartsWith(".clipit-", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(path => ClipFiles.DisplayApplication(Path.GetFileName(path))
+                .Equals(game, StringComparison.OrdinalIgnoreCase))
+            ?? Path.Combine(library, folderName);
+        Directory.CreateDirectory(folder);
+        string title = AppTargets.FolderName(clip.Title).TrimEnd(' ', '.');
+        if (title.StartsWith(".clipit-", StringComparison.OrdinalIgnoreCase)) title = "_" + title;
+        string destination = Path.Combine(folder, title + ".mp4");
+        for (int number = 2; File.Exists(destination); number++)
+            destination = Path.Combine(folder, $"{title} ({number}).mp4");
+
+        using var response = await Send($"{group.Address}/groups/{group.Group}/{clip.Id}", group.Token, token);
+        string temporary = Path.Combine(folder, $".clipit-{Guid.NewGuid():N}.part");
+        var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
+        try
+        {
+            await using (output)
+            {
+                await response.Content.CopyToAsync(output, token);
+                if (output.Length != clip.Size) throw new IOException("The downloaded clip is incomplete.");
+            }
+
+            token.ThrowIfCancellationRequested();
+            ClipFiles.SaveGroupClip(temporary, destination);
+            return destination;
+        }
+        finally
+        {
+
+            File.Delete(temporary);
+        }
+    }
+
     internal static async Task Upload(Membership group, string path, string title, string game, IProgress<double> progress, CancellationToken token)
     {
         string temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".mp4");

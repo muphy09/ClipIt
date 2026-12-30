@@ -35,6 +35,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
     private bool primed;
     private readonly DispatcherTimer seekDelay = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private SharedClip? viewedClip;
+    private bool resumeAfterRetry;
     private TimeSpan? seekTarget;
     private TimeSpan? retryPosition;
     private bool dragging;
@@ -109,7 +110,20 @@ public partial class GroupsPage : C.UserControl, IDisposable
             if (response.StatusCode == System.Net.HttpStatusCode.Gone) return null;
             if (!response.IsSuccessStatusCode) return group;
             var info = await response.Content.ReadFromJsonAsync<GroupInfo>(timeout.Token);
-            return info == null ? group : group with { Name = info.Name, IsOwner = info.IsOwner };
+            if (info == null) return group;
+            group = group with { Name = info.Name, IsOwner = info.IsOwner };
+            if (info.MemberCount != null && info.ClipCount != null)
+                return group with { MemberCount = info.MemberCount, ClipCount = info.ClipCount };
+
+            // Older servers expose counts through the existing membership and clip lists.
+            string url = $"{group.Address}/groups/{group.Group}";
+            using var members = await Send(url + "/members", group.Token, timeout.Token);
+            using var clips = await Send(url, group.Token, timeout.Token);
+            return group with
+            {
+                MemberCount = (await members.Content.ReadFromJsonAsync<GroupMember[]>(timeout.Token))?.Length,
+                ClipCount = (await clips.Content.ReadFromJsonAsync<SharedClip[]>(timeout.Token))?.Length
+            };
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or JsonException)
         {
@@ -439,8 +453,26 @@ public partial class GroupsPage : C.UserControl, IDisposable
 
     private void ClipMenu_Opened(object sender, Wpf.RoutedEventArgs e)
     {
-        if (operation != null || Clips.SelectedItem is not SharedClip { CanManage: true })
+        if (operation != null || Clips.SelectedItem is not SharedClip clip)
+        {
             Clips.ContextMenu.IsOpen = false;
+            return;
+        }
+        bool own = clip.IsUploader ?? clip.CanManage;
+        SaveClipItem.Visibility = own ? Wpf.Visibility.Collapsed : Wpf.Visibility.Visible;
+        RenameClipItem.Visibility = RemoveClipItem.Visibility = clip.CanManage ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        if (own && !clip.CanManage)
+            Clips.ContextMenu.IsOpen = false;
+    }
+
+    private async void SaveClip_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (current == null || Clips.SelectedItem is not SharedClip clip || (clip.IsUploader ?? clip.CanManage)) return;
+        await Run(async token =>
+        {
+            string path = await Download(current, clip, Settings.Load().Folder, token);
+            Status.Text = $"Saved to Your Clips · {Path.GetFileName(path)}";
+        }, "Saving to Your Clips…");
     }
 
     private void Rename_Click(object sender, Wpf.RoutedEventArgs e)
@@ -590,6 +622,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
         ClosePlayer();
         viewedClip = clip;
         retryPosition = resume;
+        resumeAfterRetry = resume.HasValue;
         ClipTitle.Text = clip.Title;
         BackLabel.Text = "Back to clips";
         Clips.Visibility = RefreshButton.Visibility = Wpf.Visibility.Collapsed;
@@ -648,7 +681,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
         Status.Text = "";
         Progress.IsEnabled = PlayButton.IsEnabled = FullscreenButton.IsEnabled = true;
         UpdatePosition();
-        if (IsVisible && Wpf.Window.GetWindow(this)?.WindowState != Wpf.WindowState.Minimized) StartPlayback();
+        if (resumeAfterRetry && IsVisible && Wpf.Window.GetWindow(this)?.WindowState != Wpf.WindowState.Minimized) StartPlayback();
         else PlayButton.Content = "Play";
     }
 
@@ -770,11 +803,33 @@ public partial class GroupsPage : C.UserControl, IDisposable
 
     private void Progress_Down(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
+        Progress.Focus();
+        if (!Progress.CaptureMouse()) return;
+        e.Handled = true;
         dragging = true;
+        SetProgress(e);
         seekDelay.Stop();
     }
 
-    private void Progress_Up(object sender, System.Windows.Input.MouseButtonEventArgs e) => EndDrag();
+    private void SetProgress(System.Windows.Input.MouseEventArgs e)
+    {
+        if (Progress.ActualWidth > 0)
+            Progress.Value = Progress.Maximum * Math.Clamp(e.GetPosition(Progress).X / Progress.ActualWidth, 0, 1);
+    }
+
+    private void Progress_Move(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (dragging && e.LeftButton == MouseButtonState.Pressed) SetProgress(e);
+    }
+
+    private void Progress_Up(object sender, MouseButtonEventArgs e)
+    {
+        if (!dragging) return;
+        SetProgress(e);
+        e.Handled = true;
+        Progress.ReleaseMouseCapture();
+        EndDrag();
+    }
 
     private void Progress_LostCapture(object sender, System.Windows.Input.MouseEventArgs e)
     {
