@@ -6,11 +6,17 @@ using Color = System.Windows.Media.Color;
 
 namespace ClipIt;
 
-public partial class PatchNotesWindow : Window
+public partial class PatchNotesPopup : System.Windows.Controls.UserControl
 {
-    public PatchNotesWindow()
+    internal event EventHandler? CloseRequested;
+
+    public PatchNotesPopup()
     {
         InitializeComponent();
+    }
+
+    internal void LoadNotes()
+    {
         string notes;
         try { notes = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "patchnotes")); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -88,9 +94,9 @@ public partial class PatchNotesWindow : Window
         return document;
     }
 
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
-    private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
+    private void Popup_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) { Close(); e.Handled = true; }
+        if (e.Key == Key.Escape) { CloseRequested?.Invoke(this, EventArgs.Empty); e.Handled = true; }
     }
 }

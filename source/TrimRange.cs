@@ -21,7 +21,10 @@ public sealed class TrimRange : C.Canvas
     public event EventHandler<double>? SeekRequested;
     public event EventHandler? ScrubStarted;
     public event EventHandler? ScrubEnded;
-    public bool IsAdjusting => scrubbing || left.IsDragging || right.IsDragging;
+    public bool IsAdjusting => scrubbing || activeHandle != null;
+    public double Position => position;
+    private Thumb? activeHandle;
+    private double grabOffset;
     private double position;
     private bool scrubbing;
     public TrimRange()
@@ -31,7 +34,9 @@ public sealed class TrimRange : C.Canvas
         SizeChanged += (_, _) => Layout();
         left.DragDelta += (_, e) => MoveHandle(true, Delta(e.HorizontalChange));
         right.DragDelta += (_, e) => MoveHandle(false, Delta(e.HorizontalChange));
-        left.KeyDown += (_, e) => MoveKey(e, true); right.KeyDown += (_, e) => MoveKey(e, false);
+        // Keep capture on the timeline as the thumb moves underneath the pointer.
+        left.PreviewMouseLeftButtonDown += BeginHandleDrag;
+        right.PreviewMouseLeftButtonDown += BeginHandleDrag;
         MouseLeftButtonDown += (_, e) =>
         {
             if (Duration <= 0) return;
@@ -45,35 +50,58 @@ public sealed class TrimRange : C.Canvas
         };
         MouseMove += (_, e) =>
         {
+            if (activeHandle != null)
+            {
+                if (e.LeftButton == MouseButtonState.Pressed) DragHandle(e.GetPosition(this).X);
+                else EndScrub();
+                e.Handled = true;
+                return;
+            }
             if (!scrubbing) return;
             if (e.LeftButton != MouseButtonState.Pressed) { EndScrub(); return; }
             SeekAt(e.GetPosition(this).X); e.Handled = true;
         };
         MouseLeftButtonUp += (_, e) =>
         {
+            if (activeHandle != null)
+            {
+                DragHandle(e.GetPosition(this).X);
+                EndScrub();
+                e.Handled = true;
+                return;
+            }
             if (!scrubbing) return;
             SeekAt(e.GetPosition(this).X); EndScrub(); e.Handled = true;
         };
         LostMouseCapture += (_, _) => EndScrub();
-        KeyDown += (_, e) =>
-        {
-            if (Duration <= 0 || e.Key is not (Key.Left or Key.Right)) return;
-            double step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 1 : .05;
-            SeekRequested?.Invoke(this, Math.Clamp(position + (e.Key == Key.Left ? -step : step), 0, Duration));
-            e.Handled = true;
-        };
+    }
+    private void BeginHandleDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (Duration < .1 || sender is not Thumb handle) return;
+        handle.Focus();
+        if (!CaptureMouse()) return;
+        activeHandle = handle;
+        grabOffset = e.GetPosition(this).X - X(handle == left ? Start : End);
+        e.Handled = true;
+    }
+    private void DragHandle(double x)
+    {
+        bool start = activeHandle == left;
+        double offset = x - grabOffset - X(start ? Start : End);
+        if (Math.Abs(offset) > .0001) MoveHandle(start, Delta(offset));
     }
     private void SeekAt(double x)
     {
-        double next = Math.Clamp((x - 8) / Math.Max(1, ActualWidth - 16) * Duration, 0, Duration);
+        double next = Math.Clamp(Delta(x - 8), Start, End);
         SetPosition(next); SeekRequested?.Invoke(this, next);
     }
     public void EndScrub()
     {
-        if (!scrubbing) return;
+        bool wasScrubbing = scrubbing;
+        activeHandle = null;
         scrubbing = false;
         if (IsMouseCaptured) ReleaseMouseCapture();
-        ScrubEnded?.Invoke(this, EventArgs.Empty);
+        if (wasScrubbing) ScrubEnded?.Invoke(this, EventArgs.Empty);
     }
     public void Setup(double duration) { Duration = duration; Start = position = 0; End = duration; Layout(); }
     public void SetRange(double start, double end)
@@ -81,9 +109,10 @@ public sealed class TrimRange : C.Canvas
         if (Duration < .1) return;
         Start = Math.Clamp(start, 0, Math.Max(0, Duration - .1));
         End = Math.Clamp(end, Math.Min(Start + .1, Duration), Duration);
-        Layout(); RangeChanged?.Invoke(this, EventArgs.Empty);
+        SetPosition(position);
+        RangeChanged?.Invoke(this, EventArgs.Empty);
     }
-    public void SetPosition(double value) { position = value; Layout(); }
+    public void SetPosition(double value) { position = Math.Clamp(value, Start, End); Layout(); }
     private double Delta(double pixels) => pixels / Math.Max(1, ActualWidth - 16) * Duration;
     private double X(double value) => 8 + (Duration > 0 ? Math.Clamp(value / Duration, 0, 1) : 0) * Math.Max(0, ActualWidth - 16);
     private void Layout()
@@ -94,12 +123,15 @@ public sealed class TrimRange : C.Canvas
         SetLeft(playhead, X(position) - 1); SetTop(playhead, 1);
         left.ToolTip = "Start · " + MediaTools.Time(Start); right.ToolTip = "End · " + MediaTools.Time(End);
     }
-    private void MoveKey(KeyEventArgs e, bool start)
+    internal void MoveByKey(KeyEventArgs e)
     {
+        if (Duration <= 0 || !IsEnabled || IsAdjusting) return;
         double step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 1 : .05;
-        if (e.Key is not (Key.Left or Key.Right)) return;
         if (e.Key == Key.Left) step = -step;
-        MoveHandle(start, step);
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && (left.IsKeyboardFocused || right.IsKeyboardFocused))
+            MoveHandle(left.IsKeyboardFocused, step);
+        else
+            SeekRequested?.Invoke(this, Math.Clamp(position + step, Start, End));
         e.Handled = true;
     }
     private void MoveHandle(bool start, double step)

@@ -259,9 +259,65 @@ public partial class ClipLibrary : C.UserControl, IDisposable
         menu.Tag = menuClip ?? ClipsList.SelectedItem;
         menuClip = null;
         if (menu.Tag is not ClipItem item || deleting.Contains(item.Path) || Editor.Busy) menu.IsOpen = false;
-        else DeleteMenuItem.IsEnabled = !item.IsLinked;
+        else RenameMenuItem.IsEnabled = DeleteMenuItem.IsEnabled = !item.IsLinked;
     }
     private ClipItem? MenuClip => ClipsList.ContextMenu.Tag as ClipItem;
+    private void Favorite_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (sender is not C.Button { DataContext: ClipItem item } || item.IsDeleting) return;
+        try
+        {
+            ClipFiles.SetFavorite(item.Path, !item.IsFavorite);
+            item.IsFavorite = !item.IsFavorite;
+            if (ShowingFavorites) UpdateView();
+        }
+        catch (Exception ex) { LibraryMessage.Text = "Could not update favorite: " + ex.Message; }
+    }
+
+    private void Rename_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (MenuClip is ClipItem { IsLinked: false, IsDeleting: false } item)
+            item.IsRenaming = true;
+    }
+
+    private void Rename_Visible(object sender, Wpf.DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not C.TextBox { IsVisible: true, DataContext: ClipItem item } field) return;
+        field.Text = Path.GetFileNameWithoutExtension(item.Path);
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (field.IsVisible && field.DataContext == item && field.Focus()) field.SelectAll();
+        });
+    }
+
+    private void Rename_Blur(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is C.TextBox { DataContext: ClipItem item }) item.IsRenaming = false;
+    }
+
+    private void Rename_Key(object sender, KeyEventArgs e)
+    {
+        if (sender is not C.TextBox { DataContext: ClipItem item } field || e.Key is not (Key.Enter or Key.Escape)) return;
+        e.Handled = true;
+        if (e.Key == Key.Enter)
+        {
+            try
+            {
+                string next = ClipFiles.RenameDestination(item.Path, field.Text);
+                if (next != item.Path)
+                {
+                    if (item.IsDeleting || ClipStamp.Read(item.Path) != item.Stamp)
+                        throw new IOException("This clip changed. Refresh the library and try again.");
+                    ClipFiles.Rename(item.Path, next);
+                    LibraryMessage.Text = "Clip renamed.";
+                    Refresh();
+                }
+            }
+            catch (Exception ex) { LibraryMessage.Text = ex.Message; return; }
+        }
+        item.IsRenaming = false;
+    }
+
     private void Copy_Click(object sender, Wpf.RoutedEventArgs e)
     {
         if (MenuClip is not ClipItem item || deleting.Contains(item.Path)) return;
@@ -314,7 +370,7 @@ public partial class ClipLibrary : C.UserControl, IDisposable
     private void RequestThumbnail(ClipItem item)
     {
         if (item.PreviewTask is { IsCompleted: false } || deleting.Contains(item.Path)
-            || item.PreviewFailed || (item.Thumbnail != null && (showingTiles || item.DetailsLoaded))) return;
+            || item.PreviewFailed || (item.Thumbnail != null && item.DetailsLoaded)) return;
         item.PreviewTask = LoadThumbnail(item);
     }
     private async Task LoadThumbnail(ClipItem item)
@@ -340,11 +396,8 @@ public partial class ClipLibrary : C.UserControl, IDisposable
                 cancellation.Token.ThrowIfCancellationRequested();
                 item.SetThumbnail(image);
             }
-            if (!showingTiles)
-            {
-                var info = await MediaTools.PreviewInfo(item.Path, thumbnail, cancellation.Token);
-                item.SetDetails(info);
-            }
+            var info = await MediaTools.PreviewInfo(item.Path, thumbnail, cancellation.Token);
+            item.SetDetails(info);
         }
         catch (OperationCanceledException) { }
         catch
@@ -384,7 +437,18 @@ public partial class ClipLibrary : C.UserControl, IDisposable
         if (source is not Wpf.DependencyObject dependency) return null;
         return (C.ItemsControl.ContainerFromElement(ClipsList, dependency) as C.ListBoxItem)?.DataContext as ClipItem;
     }
-    private void Clip_MouseDown(object sender, MouseButtonEventArgs e) { dragStart = e.GetPosition(this); mouseClip = ItemAt(e.OriginalSource); dragged = false; }
+    private void Clip_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        mouseClip = null;
+        for (var node = e.OriginalSource as Wpf.DependencyObject; node is System.Windows.Media.Visual; node = System.Windows.Media.VisualTreeHelper.GetParent(node))
+        {
+            if (node is C.Button or C.TextBox) return;
+            if (node is C.ListBoxItem) break;
+        }
+        dragStart = e.GetPosition(this);
+        mouseClip = ItemAt(e.OriginalSource);
+        dragged = false;
+    }
     private void Clip_MouseMove(object sender, MouseEventArgs e)
     {
         if (e.LeftButton != MouseButtonState.Pressed || mouseClip == null || dragged || deleting.Contains(mouseClip.Path)) return;
@@ -481,7 +545,28 @@ public partial class ClipLibrary : C.UserControl, IDisposable
         public string Path { get; }
         public ClipStamp Stamp { get; }
         public string Application { get; }
-        public bool IsFavorite { get; set; }
+        private bool favorite, renaming;
+        public bool IsFavorite
+        {
+            get => favorite;
+            set
+            {
+                if (favorite == value) return;
+                favorite = value;
+                PropertyChanged?.Invoke(this, new(nameof(IsFavorite)));
+            }
+        }
+        public bool IsRenaming
+        {
+            get => renaming;
+            set
+            {
+                if (renaming == value) return;
+                renaming = value;
+                PropertyChanged?.Invoke(this, new(nameof(IsRenaming)));
+            }
+        }
+        public bool IsLegacy { get; private set; }
         public bool IsDeleting { get; private set; }
         public bool IsLinked { get; }
         public bool IsRecording { get; }
@@ -514,6 +599,8 @@ public partial class ClipLibrary : C.UserControl, IDisposable
         public void SetDetails(ClipPreviewInfo info)
         {
             DetailsLoaded = true;
+            IsLegacy = info.IsLegacy == true;
+            PropertyChanged?.Invoke(this, new(nameof(IsLegacy)));
             SetDetail($"{MediaTools.Time(info.Duration)}  ·  {info.Width} × {info.Height}  ·  {MediaTools.Gigabytes(Stamp.Size)}");
         }
         public void SetDetail(string text) { Detail = text; PropertyChanged?.Invoke(this, new(nameof(Detail))); }

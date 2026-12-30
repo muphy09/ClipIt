@@ -86,7 +86,7 @@ Settings and rotating logs are local at `%LOCALAPPDATA%/ClipIt/`. No account or 
 
 ## Develop and release
 
-Settings includes a **Patch Notes** button that opens a themed, scrollable window. Edit the root `patchnotes` file before building: use `## [v0.5.7]` for version headings, `### Bugfixes` (or other section names) for sections, and `- example` for bullet points. Plain paragraphs and wrapped bullet text are supported. The file is copied alongside the app in development builds and release packages; put the newest version first.
+ClipIt opens the scrollable **Patch Notes** popup inside the app once on the first visible launch after each update. You can reopen it from Settings. Edit the root `patchnotes` file before building. Use `## [v0.5.7]` for version headings, `### Bugfixes` (or other section names) for sections, and `- example` for bullet points. Plain paragraphs and wrapped bullet text are supported. The file is copied alongside the app in development builds and release packages. Put the newest version first.
 
 The working repository is `C:\dev\ClipIt`. Open that folder in VS Code. Install .NET 10 SDK, Git, and GitHub CLI; sign in to GitHub CLI once with `gh auth login` if not already authenticated. VS Code tasks use the full path to Windows' built-in PowerShell, so PowerShell 7 is not required. No GitHub credentials are embedded in the installed app.
 

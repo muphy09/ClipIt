@@ -126,8 +126,19 @@ internal static class ClipFiles
     public static string Title(string path, string game) =>
         File.Exists(LabelPath(path, "title")) ? Path.GetFileNameWithoutExtension(path) : game;
 
+    public static string RenameDestination(string path, string input)
+    {
+        string name = input.Trim();
+        if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.EndsWith('.')
+            || name.StartsWith(".clipit-", StringComparison.OrdinalIgnoreCase) || AppTargets.FolderName(name) != name)
+            throw new ArgumentException("Enter a valid filename without slashes, reserved names or a trailing period.");
+        return Path.Combine(Path.GetDirectoryName(path)!, name + ".mp4");
+    }
+
     public static void Rename(string path, string destination)
     {
+        if (!string.Equals(destination, path, StringComparison.OrdinalIgnoreCase) && File.Exists(destination))
+            throw new IOException("A clip with that name already exists.");
         string oldGameMarker = LabelPath(path, "game");
         string oldFavoriteMarker = FavoritePath(path);
         string titleMarker = LabelPath(destination, "title");

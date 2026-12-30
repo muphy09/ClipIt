@@ -28,7 +28,6 @@ public partial class ClipEditor : C.UserControl, IDisposable
     private AudioPreview? audioPreview;
     private Wpf.Window? fullscreen;
     private Wpf.Point dragStart;
-    private double lastStart;
     public bool Busy => rendering != null;
     public event EventHandler? BackRequested;
     public event EventHandler<string>? FileChanged;
@@ -52,7 +51,7 @@ public partial class ClipEditor : C.UserControl, IDisposable
         timer.Tick += (_, _) =>
         {
             if (!opened || info == null) return;
-            double p = Player.Position.TotalSeconds;
+            double p = Math.Clamp(Player.Position.TotalSeconds, Range.Start, Range.End);
             if (playing && p >= Range.End - .025) { Pause(); Seek(Range.Start); p = Range.Start; }
             PositionLabel.Text = MediaTools.Time(p); Range.SetPosition(p);
             if (playing && audioPreview != null)
@@ -84,7 +83,7 @@ public partial class ClipEditor : C.UserControl, IDisposable
             stamp = ClipStamp.Read(file);
             var read = await MediaTools.Probe(file, loading.Token);
             if (current != generation) return;
-            info = read; Range.Setup(read.Duration); lastStart = 0;
+            info = read; Range.Setup(read.Duration);
             ClipDetails.Text = $"{read.Width} × {read.Height}  ·  {MediaTools.Time(read.Duration)}  ·  {MediaTools.Gigabytes(read.Size)}";
             DurationLabel.Text = MediaTools.Time(read.Duration);
             var savedPlayback = ClipFiles.ReadPlayback(file);
@@ -114,6 +113,7 @@ public partial class ClipEditor : C.UserControl, IDisposable
             EditorMessage.Text = "";
             if (opened) PlayerPlaceholder.Visibility = Wpf.Visibility.Collapsed;
             SetControls(true); ApplyVolumes(); UpdateSaveActions(); timer.Start(); ShowOverlay();
+            if (IsVisible && !IsKeyboardFocusWithin) PreviewSurface.Focus();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (current == generation) { PlayerPlaceholder.Visibility = Wpf.Visibility.Visible; PlayerPlaceholder.Text = "This clip couldn't be prepared."; EditorMessage.Text = ex.Message; FavoriteButton.IsEnabled = File.Exists(file); } }
@@ -222,7 +222,7 @@ public partial class ClipEditor : C.UserControl, IDisposable
     private void Seek(double position)
     {
         if (info == null) return;
-        position = Math.Clamp(position, 0, info.Duration);
+        position = Math.Clamp(position, Range.Start, Range.End);
         Player.Position = TimeSpan.FromSeconds(position);
         for (int i = 0; i < 3; i++) if (stemReady[i]) stems[i].Position = Player.Position;
         Range.SetPosition(position); PositionLabel.Text = MediaTools.Time(position);
@@ -241,8 +241,13 @@ public partial class ClipEditor : C.UserControl, IDisposable
     private void Range_Changed(object? sender, EventArgs e)
     {
         if (info == null) return;
-        if (opened && !Busy) { Pause(); Seek(Math.Abs(Range.Start - lastStart) > .0001 ? Range.Start : Math.Max(Range.Start, Range.End - 1.0 / 60)); }
-        lastStart = Range.Start; UpdateSaveActions(); ShowOverlay();
+        if (opened && !Busy)
+        {
+            Pause();
+            if (Player.Position.TotalSeconds < Range.Start || Player.Position.TotalSeconds > Range.End)
+                Seek(Range.Position);
+        }
+        UpdateSaveActions(); ShowOverlay();
     }
     private void Range_Seek(object? sender, double position) { if (opened && !Busy) { Seek(position); ShowOverlay(); } }
     private bool TrimChanged => info != null && (Range.Start > .0001 || Range.Duration - Range.End > .0001);
@@ -320,15 +325,12 @@ public partial class ClipEditor : C.UserControl, IDisposable
         if (e.Key == Key.Escape) { CancelRename(); e.Handled = true; }
         if (e.Key != Key.Enter) return;
         e.Handled = true;
-        string name = NameEdit.Text.Trim();
-        if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name.EndsWith('.') || name.StartsWith(".clipit-", StringComparison.OrdinalIgnoreCase) || AppTargets.FolderName(name) != name)
-        { EditorMessage.Text = "Enter a valid filename without slashes, reserved names or a trailing period."; return; }
-        string next = Path.Combine(Path.GetDirectoryName(path)!, name + ".mp4");
+        string next;
+        try { next = ClipFiles.RenameDestination(path, NameEdit.Text); }
+        catch (ArgumentException ex) { EditorMessage.Text = ex.Message; return; }
         if (string.Equals(next, path, StringComparison.Ordinal)) { CancelRename(); return; }
         await MoveClip(() =>
         {
-            if (!string.Equals(next, path, StringComparison.OrdinalIgnoreCase) && File.Exists(next))
-                throw new IOException("A clip with that name already exists.");
             ClipFiles.Rename(path, next);
             return next;
         }, "Clip renamed.");
@@ -362,11 +364,11 @@ public partial class ClipEditor : C.UserControl, IDisposable
     }
     private void CancelRename() { NameEdit.Visibility = Wpf.Visibility.Collapsed; NameDisplay.Visibility = Wpf.Visibility.Visible; }
     private void Name_Blurred(object sender, KeyboardFocusChangedEventArgs e) { if (NameEdit.Visibility == Wpf.Visibility.Visible) CancelRename(); }
-    private void ShowOverlay() { if (fullscreen == null && !VideoArea.IsMouseOver) { HideOverlay(); return; } PlaybackOverlay.Opacity = 1; PlaybackOverlay.IsHitTestVisible = true; overlayTimer.Stop(); overlayTimer.Start(); }
+    private void ShowOverlay() { if (fullscreen == null && !VideoArea.IsMouseOver && !Range.IsAdjusting) { HideOverlay(); return; } PlaybackOverlay.Opacity = 1; PlaybackOverlay.IsHitTestVisible = true; overlayTimer.Stop(); overlayTimer.Start(); }
     private void HideOverlay() { PlaybackOverlay.Opacity = 0; PlaybackOverlay.IsHitTestVisible = false; }
     private void Video_Enter(object sender, MouseEventArgs e) => ShowOverlay();
     private void Video_Move(object sender, MouseEventArgs e) => ShowOverlay();
-    private void Video_Leave(object sender, MouseEventArgs e) { if (fullscreen == null || (playing && !Range.IsAdjusting && !TrimChanged)) HideOverlay(); }
+    private void Video_Leave(object sender, MouseEventArgs e) { if (!Range.IsAdjusting && (fullscreen == null || (playing && !TrimChanged))) HideOverlay(); }
     private void Video_Click(object sender, MouseButtonEventArgs e) { PreviewSurface.Focus(); TogglePlay(); e.Handled = true; }
     private void Fullscreen_Click(object sender, Wpf.RoutedEventArgs e) => ToggleFullscreen();
     private void ToggleFullscreen()
@@ -396,6 +398,11 @@ public partial class ClipEditor : C.UserControl, IDisposable
     private void Editor_KeyDown(object sender, KeyEventArgs e)
     {
         if (NameEdit.IsKeyboardFocusWithin) return;
+        if (e.Key is Key.Left or Key.Right && e.OriginalSource is not (C.Slider or C.ComboBox))
+        {
+            Range.MoveByKey(e);
+            return;
+        }
         if (e.Key == Key.Escape && fullscreen != null) { ExitFullscreen(); e.Handled = true; }
         else if (e.Key == Key.Space && e.OriginalSource is not C.Button) { TogglePlay(); e.Handled = true; }
         else if (e.Key == Key.F) { ToggleFullscreen(); e.Handled = true; }

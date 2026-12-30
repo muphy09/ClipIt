@@ -1,3 +1,20 @@
+## [v0.7.1]
+
+### What's New
+
+- Playhead now correctly follows trim guides
+- Legacy Clips are now colored in grey for clarity
+- Recent Clips can be favorited from the dashboard
+- Right-click any clip in Your Clips to rename
+- Arrow keys can now move playhead
+- Opening ClipIt while it is running will bring the window into focus
+- Patch notes now appear after update
+    - *Who even reads this stuff?*
+
+### Bugfixes
+
+- Trimming a clip no longer loses the drag if the cursor goes below the window
+
 ## [v0.7.0]
 
 ### What's New

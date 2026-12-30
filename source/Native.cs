@@ -131,4 +131,5 @@ internal static class Win32
     [DllImport("kernel32", CharSet=CharSet.Unicode, SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] internal static extern bool SetDllDirectory(string path);
     [DllImport("user32", SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] internal static extern bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
     [DllImport("user32")] [return:MarshalAs(UnmanagedType.Bool)] internal static extern bool UnregisterHotKey(nint window, int id);
+    [DllImport("user32")] [return:MarshalAs(UnmanagedType.Bool)] internal static extern bool AllowSetForegroundWindow(int processId);
 }

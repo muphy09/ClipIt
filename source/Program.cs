@@ -1,3 +1,5 @@
+using System.IO.MemoryMappedFiles;
+
 namespace ClipIt;
 
 internal static class Program
@@ -8,7 +10,10 @@ internal static class Program
     {
         // Explicit startup application happens only after the frontend's single-instance gate.
         // Recording workers and second launches must never apply a downloaded update.
-        Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
+        Velopack.VelopackApp.Build()
+            .SetAutoApplyOnStartup(false)
+            .OnAfterUpdateFastCallback(_ => AppUpdates.QueuePatchNotes())
+            .Run();
         ApplicationConfiguration.Initialize();
         if (args.Length == 3 && args[0] == "--worker") return Recorder.RunWorker(args[1], args[2]);
         if (args.Length == 2 && args[0] == "--mic-test") return Recorder.RunMicrophoneTest(args[1]);
@@ -27,8 +32,12 @@ internal static class Program
         using var showRequested = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\ClipIt.Show-" + instance);
         ShowRequested = showRequested;
         using var mutex = new Mutex(true, "Local\\ClipIt-" + instance, out bool first);
+        // The launcher can transfer its foreground permission to this profile's UI process.
+        using var owner = MemoryMappedFile.CreateOrOpen("Local\\ClipIt.Owner-" + instance, sizeof(int));
+        using var processId = owner.CreateViewAccessor(0, sizeof(int));
         if (!first)
         {
+            if (args.Contains("--windows-startup")) return 0;
             if (Environment.GetEnvironmentVariable("CLIPIT_DATA") == null)
             {
                 string current = System.Diagnostics.FileVersionInfo.GetVersionInfo(Environment.ProcessPath!).ProductVersion ?? "0.4.0";
@@ -46,9 +55,12 @@ internal static class Program
                     finally { process.Dispose(); }
                 }
             }
-            if (!args.Contains("--windows-startup")) showRequested.Set();
+            int target = processId.ReadInt32(0);
+            if (target > 0) Win32.AllowSetForegroundWindow(target);
+            showRequested.Set();
             return 0;
         }
+        processId.Write(0, Environment.ProcessId);
         bool windowsStartup = args.Contains("--windows-startup");
         if (AppUpdates.ApplyPendingOnStartup(windowsStartup)) return 0;
         Application.ThreadException += (_, e) => Log.Write("UI error: " + e.Exception);

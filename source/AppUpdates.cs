@@ -9,6 +9,35 @@ internal sealed class AppUpdates : IDisposable
 {
     internal const string Repository = "https://github.com/muphy09/ClipIt";
     internal static string Version => typeof(AppUpdates).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
+    private static string PendingNotes => Path.Combine(Settings.DataDirectory, "pending-patch-notes");
+
+    internal static void QueuePatchNotes()
+    {
+        try
+        {
+            Directory.CreateDirectory(Settings.DataDirectory);
+            File.WriteAllText(PendingNotes, Version);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write("Could not queue patch notes: " + ex.Message);
+        }
+    }
+
+    internal static void ShowPendingPatchNotes(Action show)
+    {
+        try
+        {
+            if (!File.Exists(PendingNotes) || File.ReadAllText(PendingNotes) != Version) return;
+            show();
+            File.Delete(PendingNotes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Write("Could not process pending patch notes: " + ex.Message);
+        }
+    }
+
     private readonly UpdateManager manager = CreateManager();
     private readonly CancellationTokenSource lifetime = new();
     private bool checking;

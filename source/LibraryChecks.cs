@@ -70,7 +70,7 @@ internal static class LibraryChecks
                 menu.RaiseEvent(new Wpf.RoutedEventArgs(C.ContextMenu.OpenedEvent));
                 Invoke("Copy_Click", library, new Wpf.RoutedEventArgs()); copied = true;
                 Require(Wpf.Clipboard.GetFileDropList().Cast<string>().SequenceEqual(new[] { newer }), "Copy places the selected file on the clipboard for pasting");
-                Require(menu.Items.Cast<C.MenuItem>().Select(i => (string)i.Header).SequenceEqual(new[] { "Copy", "Delete" }) && menu.Style != null, "Clip menu offers themed Copy and Delete actions");
+                Require(menu.Items.Cast<C.MenuItem>().Select(i => (string)i.Header).SequenceEqual(new[] { "Copy", "Rename", "Delete" }) && menu.Style != null, "Clip menu offers themed Copy, Rename and Delete actions");
                 window = new Wpf.Window { Title = "ClipIt library checks", Content = library, Width = 1000, Height = 720, Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(11, 16, 25)), ShowInTaskbar = false };
                 window.Show();
                 await Reload();

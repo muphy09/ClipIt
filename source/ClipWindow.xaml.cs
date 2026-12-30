@@ -22,6 +22,7 @@ public partial class ClipWindow : Wpf.Window
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly Forms.ToolStripMenuItem trayPause;
     private HwndSource? source;
+    private RegisteredWaitHandle? showRequestWait;
     private nint handle;
     private uint modifiers, key;
     private int hotkeyId = 1;
@@ -31,7 +32,6 @@ public partial class ClipWindow : Wpf.Window
     private bool capturingShortcut;
     private string lastPath = "";
     private ClipLibrary? library;
-    private PatchNotesWindow? patchNotes;
     private readonly AppUpdates updates = new();
     private readonly RecordingOverlay recordingOverlay = new();
     private readonly RecordingOverlay separateRecordingOverlay = new();
@@ -152,6 +152,14 @@ public partial class ClipWindow : Wpf.Window
         {
             handle = new WindowInteropHelper(this).Handle;
             source = HwndSource.FromHwnd(handle); source.AddHook(WindowMessage); source.AddHook(Win32.FitMaximizedWindow);
+            if (Program.ShowRequested is { } request)
+            {
+                showRequestWait = ThreadPool.RegisterWaitForSingleObject(request, (_, _) =>
+                    Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+                    {
+                        if (!cleaned && !quitting) ShowSettings();
+                    }), null, Timeout.Infinite, false);
+            }
             int enabled = 1, corners = 2;
             DwmSetWindowAttribute(handle, 20, ref enabled, sizeof(int));
             DwmSetWindowAttribute(handle, 33, ref corners, sizeof(int));
@@ -168,16 +176,30 @@ public partial class ClipWindow : Wpf.Window
         Closing += OnClosing;
         Closed += (_, _) => Cleanup();
         SizeChanged += (_, _) => UpdateBuffer();
+        NotesOverlay.SizeChanged += (_, _) => SizePatchNotes();
+        NotesPopup.CloseRequested += (_, _) =>
+        {
+            NotesOverlay.Visibility = Wpf.Visibility.Collapsed;
+            MainContent.IsEnabled = true;
+            if (PatchNotesButton.IsVisible) PatchNotesButton.Focus();
+        };
         Wpf.Application.Current.SessionEnding += (_, _) => { quitting = true; Cleanup(); };
-        IsVisibleChanged += (_, _) => { if (!IsVisible) library?.PausePlayback(); };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) library?.PausePlayback();
+            else Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ShowPendingPatchNotes);
+        };
         CapturePanel.IsVisibleChanged += (_, _) => { if (!CapturePanel.IsVisible) StopMicTest(); };
         RecordingPanel.IsVisibleChanged += (_, _) => { if (!RecordingPanel.IsVisible) StopMicTest(); };
-        StateChanged += (_, _) => { if (WindowState == Wpf.WindowState.Minimized) StopMicTest(); };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == Wpf.WindowState.Minimized) StopMicTest();
+            else ShowPendingPatchNotes();
+        };
     }
 
     private void Tick()
     {
-        if (Program.ShowRequested?.WaitOne(0) == true) ShowSettings();
         if (restartRequested) { restartRequested = false; recorder.Restart(); }
         recorder.Tick();
         bool active = recorder.Recording;
@@ -583,16 +605,26 @@ public partial class ClipWindow : Wpf.Window
             button.BorderBrush = button == navigation ? Brush("#244876") : Media.Brushes.Transparent;
         }
     }
-    private void PatchNotes_Click(object sender, Wpf.RoutedEventArgs e)
+    private void ShowPendingPatchNotes()
     {
-        if (patchNotes == null)
-        {
-            patchNotes = new PatchNotesWindow { Owner = this };
-            patchNotes.Closed += (_, _) => patchNotes = null;
-            patchNotes.Show();
-        }
-        if (patchNotes.WindowState == Wpf.WindowState.Minimized) patchNotes.WindowState = Wpf.WindowState.Normal;
-        patchNotes.Activate();
+        if (IsVisible && WindowState != Wpf.WindowState.Minimized && !cleaned && !quitting)
+            AppUpdates.ShowPendingPatchNotes(ShowPatchNotes);
+    }
+    private void PatchNotes_Click(object sender, Wpf.RoutedEventArgs e) => ShowPatchNotes();
+    private void ShowPatchNotes()
+    {
+        if (NotesOverlay.Visibility == Wpf.Visibility.Visible) return;
+        NotesPopup.LoadNotes();
+        MainContent.IsEnabled = false;
+        NotesOverlay.Visibility = Wpf.Visibility.Visible;
+        SizePatchNotes();
+        NotesPopup.CloseButton.Focus();
+    }
+    private void SizePatchNotes()
+    {
+        double scale = Math.Sqrt(.6);
+        NotesPopup.Width = ActualWidth * scale;
+        NotesPopup.Height = ActualHeight * scale;
     }
 
     private void Settings_Click(object sender, Wpf.RoutedEventArgs e)
@@ -640,7 +672,13 @@ public partial class ClipWindow : Wpf.Window
         notice.Border.Visibility = Wpf.Visibility.Visible;
         if (error && CapturePanel.IsVisible) notice.Border.BringIntoView();
     }
-    private void ShowSettings() { ShowInTaskbar = true; Show(); if (WindowState == Wpf.WindowState.Minimized) WindowState = Wpf.WindowState.Normal; Activate(); }
+    private void ShowSettings()
+    {
+        if (!ShowInTaskbar) ShowInTaskbar = true;
+        if (!IsVisible) Show();
+        if (WindowState == Wpf.WindowState.Minimized) WindowState = Wpf.WindowState.Normal;
+        Activate();
+    }
     private void UpdateStatus()
     {
         if (!Dispatcher.CheckAccess()) { _ = Dispatcher.BeginInvoke(UpdateStatus); return; }
@@ -689,6 +727,7 @@ public partial class ClipWindow : Wpf.Window
     private void Cleanup()
     {
         if (cleaned) return; cleaned = true;
+        showRequestWait?.Unregister(null);
         StopMicTest();
         updates.Changed -= UpdateStatus; updates.Dispose();
         timer.Stop(); if (registered) Win32.UnregisterHotKey(handle, hotkeyId);

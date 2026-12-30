@@ -62,7 +62,7 @@
           <Button Style="{StaticResource Quiet}" Width="44" Padding="0" Click="Hide_Click" ToolTip="Keep running in tray" AutomationProperties.Name="Close to tray"><Path Data="M 0 0 L 9 9 M 9 0 L 0 9" Stroke="#9CADC5" StrokeThickness="1.2"/></Button>
         </StackPanel>
       </Grid>
-      <Grid Grid.Row="1">
+      <Grid x:Name="MainContent" Grid.Row="1">
         <Grid.ColumnDefinitions><ColumnDefinition Width="196"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Border Background="#0E1521" BorderBrush="#1D293A" BorderThickness="0,0,1,0">
           <Grid Margin="18,26,18,20">
@@ -378,6 +378,9 @@
             <TextBlock x:Name="GeneralSettingsStatus" Text="Changes are saved automatically." Foreground="#95B9E9" TextWrapping="Wrap" Margin="2,18,2,0"/>
           </StackPanel>
         </ScrollViewer>
+      </Grid>
+      <Grid x:Name="NotesOverlay" Grid.Row="1" Visibility="Collapsed" Background="#99050810">
+        <local:PatchNotesPopup x:Name="NotesPopup" HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Grid>
     </Grid>
   </Border>

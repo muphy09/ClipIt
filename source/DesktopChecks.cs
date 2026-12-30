@@ -76,24 +76,43 @@ internal static class DesktopChecks
                 }
                 finally { Registry.CurrentUser.DeleteSubKeyTree(registryPath, throwOnMissingSubKey: false); }
 
-                var formatted = PatchNotesWindow.FormatNotes("## [v0.5.7]\n\n### Bugfixes\n\n- example\n- Another fix\n  continued\n\n## [v0.5.6]\n\nEarlier changes.");
+                var formatted = PatchNotesPopup.FormatNotes("## [v0.5.7]\n\n### Bugfixes\n\n- example\n- Another fix\n  continued\n\n## [v0.5.6]\n\nEarlier changes.");
                 var noteBlocks = formatted.Blocks.ToArray();
                 Require(noteBlocks.Length == 5 && noteBlocks[0] is System.Windows.Documents.Paragraph version && new System.Windows.Documents.TextRange(version.ContentStart, version.ContentEnd).Text.Trim() == "[v0.5.7]" && version.FontSize > ((System.Windows.Documents.Paragraph)noteBlocks[1]).FontSize, "Patch notes render version and section headings at distinct sizes");
                 Require(noteBlocks[2] is System.Windows.Documents.List noteList && noteList.ListItems.Count == 2 && new System.Windows.Documents.TextRange(noteList.ContentStart, noteList.ContentEnd).Text.Contains("Another fix continued"), "Patch notes render bullets, wrapped items and multiple versions");
-                var nestedNotes = (System.Windows.Documents.List)PatchNotesWindow.FormatNotes("- Parent\n    - Child\n\t\t- Grandchild\n\t- Sibling\n- Next parent").Blocks.FirstBlock;
+                var nestedNotes = (System.Windows.Documents.List)PatchNotesPopup.FormatNotes("- Parent\n    - Child\n\t\t- Grandchild\n\t- Sibling\n- Next parent").Blocks.FirstBlock;
                 var children = (System.Windows.Documents.List)nestedNotes.ListItems.FirstListItem.Blocks.LastBlock;
                 Require(nestedNotes.ListItems.Count == 2 && children.ListItems.Count == 2 && children.ListItems.FirstListItem.Blocks.LastBlock is System.Windows.Documents.List, "Patch notes preserve nested bullets indented with spaces or tabs");
-                Require(PatchNotesWindow.FormatNotes("  \n").Blocks.Count == 1 && File.Exists(Path.Combine(AppContext.BaseDirectory, "patchnotes")), "Empty patch notes show a message and the editable notes file is bundled");
+                Require(PatchNotesPopup.FormatNotes("  \n").Blocks.Count == 1 && File.Exists(Path.Combine(AppContext.BaseDirectory, "patchnotes")), "Empty patch notes show a message and the editable notes file is bundled");
                 var patchButton = (C.Button)window.FindName("PatchNotesButton");
+                var notes = (PatchNotesPopup)window.FindName("NotesPopup");
+                void CloseNotes() => notes.CloseButton.RaiseEvent(new Wpf.RoutedEventArgs(C.Button.ClickEvent));
+                bool NotesOpen() => notes.Visibility == Wpf.Visibility.Visible
+                    && ((Wpf.FrameworkElement)window.FindName("NotesOverlay")).Visibility == Wpf.Visibility.Visible;
                 patchButton.RaiseEvent(new Wpf.RoutedEventArgs(C.Button.ClickEvent));
+                Require(NotesOpen() && notes.NotesViewer.Document.Blocks.Count > 0, "Settings opens the in-app patch notes popup");
+                CloseNotes();
                 patchButton.RaiseEvent(new Wpf.RoutedEventArgs(C.Button.ClickEvent));
-                var notesWindow = app.Windows.OfType<PatchNotesWindow>().Single();
-                Require(notesWindow.IsVisible && notesWindow.Owner == window && ((C.FlowDocumentScrollViewer)notesWindow.FindName("NotesViewer")).Document.Blocks.Count > 0, "Settings opens one owned patch notes window with formatted content");
-                notesWindow.Close();
-                patchButton.RaiseEvent(new Wpf.RoutedEventArgs(C.Button.ClickEvent));
-                notesWindow = app.Windows.OfType<PatchNotesWindow>().Single();
-                Require(notesWindow.IsVisible, "Patch notes can be reopened after closing");
-                notesWindow.Close();
+                Require(NotesOpen(), "Patch notes can be reopened after closing");
+                CloseNotes();
+                AppUpdates.QueuePatchNotes();
+                await Task.Delay(50);
+                Require(!NotesOpen(), "Hidden startup defers patch notes");
+                window.Show();
+                await Task.Delay(100);
+                double NotesAreaRatio() => notes.ActualWidth * notes.ActualHeight / (window.ActualWidth * window.ActualHeight);
+                Require(notes.IsVisible && Math.Abs(NotesAreaRatio() - .6) < .01, "Updated patch notes fill 60% of the ClipIt window");
+                double originalWidth = window.Width;
+                window.Width -= 80;
+                window.UpdateLayout();
+                Require(Math.Abs(NotesAreaRatio() - .6) < .01, "Patch notes resize with ClipIt");
+                window.Width = originalWidth;
+                CloseNotes();
+                window.Hide();
+                window.Show();
+                await Task.Delay(100);
+                Require(!NotesOpen(), "Patch notes open automatically only once per update");
+                window.Hide();
                 var replayLength = (C.ComboBox)window.FindName("ReplayLengthBox");
                 var bitrate = (C.TextBox)window.FindName("BitrateBox");
                 var estimate = (C.TextBlock)window.FindName("EstimatedSizeLabel");
@@ -257,6 +276,35 @@ internal static class DesktopChecks
                     && Math.Abs(C.Canvas.GetLeft(endHandle) - initialHandleLeft) < .01,
                     "Restoring the full range hides Save trim without resizing the timeline");
                 Require(C.Grid.GetColumn(trimButton) == 3 && C.Grid.GetColumn(speedBox) == 4, "Save trim precedes playback speed in the overlay");
+                range.SetPosition(5);
+                range.SetRange(2, 8);
+                Require(range.Position == 5, "Trimming around the playhead preserves its position");
+                range.SetRange(6, 8);
+                Require(range.Position == 6, "The start handle pushes the playhead forward");
+                range.SetPosition(9);
+                range.SetRange(6, 7);
+                Require(range.Position == 7, "The end handle pushes the playhead backward");
+                range.SetPosition(0);
+                Require(range.Position == 6, "Seeking stays inside the trim range");
+                double requested = -1;
+                range.SeekRequested += (_, value) => requested = value;
+                void Arrow(System.Windows.Input.Key key)
+                {
+                    endHandle.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                        HwndSource.FromHwnd(windowHandle), Environment.TickCount, key)
+                        { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+                }
+                Arrow(System.Windows.Input.Key.Left);
+                Require(requested == 6, "Left arrow stops at the trim start");
+                Arrow(System.Windows.Input.Key.Right);
+                Require(Math.Abs(requested - 6.05) < .001 && range.End == 7, "Right arrow advances the playhead from a trim handle");
+                range.SetPosition(7);
+                Arrow(System.Windows.Input.Key.Right);
+                Require(requested == 7, "Right arrow stops at the trim end");
+                Arrow(System.Windows.Input.Key.Left);
+                Require(Math.Abs(requested - 6.95) < .001, "Left arrow moves the playhead backward");
+                range.Setup(10);
+                range.SetRange(0, 10);
                 Require(((C.Button)editor.FindName("BackButton")).Width == 36 && Wpf.Automation.AutomationProperties.GetName((C.Button)editor.FindName("BackButton")) == "Back", "Editor uses a compact accessible back arrow");
                 var editorMessage = (C.TextBlock)editor.FindName("EditorMessage");
                 var headerStatus = (C.Grid)editor.FindName("HeaderStatus");
@@ -408,7 +456,8 @@ internal static class DesktopChecks
                     list.ContextMenu.RaiseEvent(new Wpf.RoutedEventArgs(C.ContextMenu.OpenedEvent));
                     testLibrary.Refresh();
                     for (int i = 0; i < 40 && list.SelectedItem != null; i++) await Task.Delay(50);
-                    ((C.MenuItem)list.ContextMenu.Items[1]).RaiseEvent(new Wpf.RoutedEventArgs(C.MenuItem.ClickEvent));
+                    list.ContextMenu.Items.Cast<C.MenuItem>().Single(item => Equals(item.Header, "Delete"))
+                        .RaiseEvent(new Wpf.RoutedEventArgs(C.MenuItem.ClickEvent));
                     for (int i = 0; i < 40 && (File.Exists(renamed) || list.Items.Count != 0); i++) await Task.Delay(50);
                     Require(!File.Exists(renamed) && list.Items.Count == 0 && !ClipFiles.IsFavorite(renamed, libraryRoot),
                         "One Delete removes the selected clip and its favorite mark after a library refresh clears the selection");
