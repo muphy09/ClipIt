@@ -110,7 +110,7 @@
           </ContextMenu>
         </ListBox.ContextMenu>
         <ListBox.ItemsPanel>
-          <ItemsPanelTemplate><local:ClipTilePanel/></ItemsPanelTemplate>
+          <ItemsPanelTemplate><local:ClipTilePanel CaptionHeight="84"/></ItemsPanelTemplate>
         </ListBox.ItemsPanel>
         <ListBox.ItemContainerStyle>
           <Style TargetType="ListBoxItem" BasedOn="{StaticResource LibraryCard}">
@@ -133,9 +133,19 @@
                   </Grid>
                 </Border>
                 <Grid Grid.Row="1" Margin="2,6,2,0">
-                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                   <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitle}" FontSize="14" ToolTip="{Binding Title}"/>
-                  <DockPanel Grid.Row="1" Margin="0,3,0,0">
+                  <TextBlock Grid.Row="1" Text="{Binding Game}" ToolTip="{Binding Game}" Foreground="#C2D4ED"
+                             Margin="0,3,0,0" FontSize="12" TextTrimming="CharacterEllipsis">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding Game}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                  <DockPanel Grid.Row="2" Margin="0,3,0,0">
                     <Border DockPanel.Dock="Right" Width="22" Height="22" Margin="6,0,0,0" Background="{Binding Color, TargetNullValue=#609CFA}">
                       <Grid>
                         <TextBlock Text="&#xE77B;" FontFamily="Segoe Fluent Icons" Foreground="#151F34" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Avatar}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>

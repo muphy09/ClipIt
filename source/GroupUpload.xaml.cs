@@ -8,6 +8,7 @@ namespace ClipIt;
 public partial class GroupUpload : C.UserControl
 {
     private string path = "";
+    private string game = "";
     private Membership? target;
     private CancellationTokenSource? operation;
     internal bool Busy => operation != null;
@@ -15,9 +16,10 @@ public partial class GroupUpload : C.UserControl
 
     public GroupUpload() => InitializeComponent();
 
-    internal void Open(string clip, Membership[] groups)
+    internal void Open(string clip, string gameName, Membership[] groups)
     {
         path = clip;
+        game = gameName;
         Destinations.ItemsSource = groups;
         Visibility = Wpf.Visibility.Visible;
         ShowPicker();
@@ -115,7 +117,7 @@ public partial class GroupUpload : C.UserControl
         });
         try
         {
-            await GroupClient.Upload(target, path, TitleInput.Text.Trim(), progress, source.Token);
+            await GroupClient.Upload(target, path, TitleInput.Text.Trim(), game, progress, source.Token);
             Close($"Uploaded to {target.Name}.");
         }
         catch (OperationCanceledException)

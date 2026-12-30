@@ -341,11 +341,12 @@ async Task<IResult> Remove(Guid id, Guid? clip, HttpContext context)
 app.MapDelete("/groups/{id:guid}/{clip:guid}", (Guid id, Guid clip, HttpContext context) => Remove(id, clip, context));
 app.MapDelete("/groups/{id:guid}", (Guid id, HttpContext context) => Remove(id, null, context));
 
-app.MapPost("/groups/{id:guid}/{clip:guid}", async (Guid id, Guid clip, string title, HttpContext context) =>
+app.MapPost("/groups/{id:guid}/{clip:guid}", async (Guid id, Guid clip, string title, string? game, HttpContext context) =>
 {
     if (Access(id, context) == null) return Results.Unauthorized();
     title = title.Trim();
-    if (title.Length is < 1 or > 200 || context.Request.ContentLength is not (> 0 and <= maxClip))
+    game = string.IsNullOrWhiteSpace(game) ? null : game.Trim();
+    if (title.Length is < 1 or > 200 || game?.Length > 255 || context.Request.ContentLength is not (> 0 and <= maxClip))
         return Results.BadRequest();
     long size = context.Request.ContentLength.Value;
     await uploads.WaitAsync(context.RequestAborted);
@@ -366,7 +367,7 @@ app.MapPost("/groups/{id:guid}/{clip:guid}", async (Guid id, Guid clip, string t
             if (group == null) return Results.Unauthorized();
             string credential = Token(context);
             var item = new SharedClip(clip, title, group.Members[credential], DateTimeOffset.UtcNow, size,
-                group.Avatar(credential), group.Color(credential), group.Sequence + 1);
+                group.Avatar(credential), group.Color(credential), group.Sequence + 1, Game: game);
             var uploaders = new Dictionary<Guid, string>(group.Uploaders ?? []) { [clip] = credential };
             File.Move(temp, Video(clip));
             try { Save(group with { Clips = [item, .. group.Clips], Uploaders = uploaders, Sequence = item.Sequence }); }

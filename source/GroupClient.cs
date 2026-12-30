@@ -70,7 +70,7 @@ internal static class GroupClient
         });
     }
 
-    internal static async Task Upload(Membership group, string path, string title, IProgress<double> progress, CancellationToken token)
+    internal static async Task Upload(Membership group, string path, string title, string game, IProgress<double> progress, CancellationToken token)
     {
         string temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".mp4");
         try
@@ -80,6 +80,7 @@ internal static class GroupClient
             if (stream.Length > 512L * 1024 * 1024) throw new IOException("The clip exceeds 512 MB.");
             using var body = new UploadContent(stream, progress);
             string url = $"{group.Address}/groups/{group.Group}/{Guid.NewGuid()}?title={Uri.EscapeDataString(title)}";
+            if (!string.IsNullOrWhiteSpace(game)) url += "&game=" + Uri.EscapeDataString(game);
             using var response = await Send(url, group.Token, token, body);
         }
         finally { File.Delete(temp); }

@@ -26,7 +26,14 @@ function tile(clip) {
   title.textContent = clip.title;
   const details = document.createElement("small");
   details.textContent = clip.member + " · " + new Date(clip.shared).toLocaleDateString();
-  button.append(image, title, details);
+  button.append(image, title);
+  if (clip.game) {
+    const game = document.createElement("small");
+    game.className = "game";
+    game.textContent = clip.game;
+    button.append(game);
+  }
+  button.append(details);
   button.onclick = () => {
     byId("title").textContent = clip.title;
     byId("error").textContent = "";

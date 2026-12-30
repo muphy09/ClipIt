@@ -34,7 +34,7 @@ public record JoinRequest(string Member, string? GroupName, string? Avatar = nul
 public record Identity(string Name, string Avatar, string Color);
 public record RenameClip(string Title);
 public record SharedClip(Guid Id, string Title, string Member, DateTimeOffset Shared, long Size,
-    string? Avatar = null, string? Color = null, long Sequence = 0, bool CanManage = false)
+    string? Avatar = null, string? Color = null, long Sequence = 0, bool CanManage = false, string? Game = null)
 {
     public override string ToString() => $"{Title}   ·   {Member}   ·   {Shared.LocalDateTime:g}   ·   {Size / 1048576d:F1} MB";
 }

@@ -270,9 +270,9 @@ public partial class ClipLibrary : C.UserControl, IDisposable
     }
     private void ShareGroup_Click(object sender, Wpf.RoutedEventArgs e)
     {
-        if (MenuClip is { } clip) OpenUpload(clip.Path);
+        if (MenuClip is { } clip) OpenUpload(clip.Path, clip.Application);
     }
-    private void OpenUpload(string path)
+    private void OpenUpload(string path, string game)
     {
         try
         {
@@ -283,7 +283,7 @@ public partial class ClipLibrary : C.UserControl, IDisposable
                 return;
             }
             Editor.IsEnabled = Dashboard.IsEnabled = false;
-            UploadOverlay.Open(path, groups);
+            UploadOverlay.Open(path, game, groups);
         }
         catch (Exception ex)
         {

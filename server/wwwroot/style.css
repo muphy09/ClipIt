@@ -29,6 +29,7 @@ button:disabled { opacity: .65; cursor: wait; }
 .tile img { width: 100%; display: block; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; background: #07101d; }
 .tile span, .tile small { display: block; overflow: hidden; text-overflow: ellipsis; padding: .5rem .25rem 0; }
 .tile small { color: #a9bdd9; font-weight: 400; padding-bottom: .25rem; }
+.tile .game { color: #c2d4ed; padding-bottom: 0; }
 dialog { width: min(940px, 94vw); max-height: 95vh; }
 dialog::backdrop { background: #050910dd; }
 video { display: block; width: 100%; max-height: 72vh; background: black; margin-top: 1rem; }

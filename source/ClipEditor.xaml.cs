@@ -29,7 +29,7 @@ public partial class ClipEditor : C.UserControl, IDisposable
     private Wpf.Window? fullscreen;
     private Wpf.Point dragStart;
     public bool Busy => rendering != null;
-    internal event Action<string>? UploadRequested;
+    internal event Action<string, string>? UploadRequested;
     public event EventHandler? BackRequested;
     public event EventHandler<string>? FileChanged;
 
@@ -302,7 +302,7 @@ public partial class ClipEditor : C.UserControl, IDisposable
     private void Upload_Click(object sender, Wpf.RoutedEventArgs e)
     {
         Pause();
-        UploadRequested?.Invoke(path);
+        UploadRequested?.Invoke(path, isRecording ? "Recordings" : gameName);
     }
 
     internal void ShowUploadResult(string message)
