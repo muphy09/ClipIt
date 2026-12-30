@@ -104,12 +104,25 @@
                 <TextBlock Text="&#xE714;" Style="{StaticResource Icon}" Foreground="#84B7FF" Margin="18,0,8,0"/>
                 <TextBlock Text="{Binding ClipsLabel}" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
               </StackPanel>
-              <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" Style="{StaticResource Icon}" Foreground="#7B91AF"/>
+              <Border DockPanel.Dock="Right" Background="#377DF2" CornerRadius="9" MinWidth="18" Height="18"
+                      Padding="5,0" VerticalAlignment="Top" Margin="8,0,0,0" ToolTip="Unseen clips">
+                <Border.Style>
+                  <Style TargetType="Border">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding UnseenCount}" Value="0">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Border.Style>
+                <TextBlock Text="{Binding UnseenCount}" Foreground="White" FontSize="11" FontWeight="SemiBold"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
               <Border DockPanel.Dock="Left" Width="54" Height="54" CornerRadius="9" Background="#1D3453" Margin="0,0,16,0">
                 <TextBlock Text="&#xE716;" FontFamily="Segoe Fluent Icons" Foreground="#84B7FF" FontSize="25" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
               <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="{Binding Name}" Style="{StaticResource CardTitle}"/>
+                <TextBlock Text="{Binding Name}" Style="{StaticResource CardTitle}" ToolTip="{Binding Name}"/>
 
               </StackPanel>
             </DockPanel>

@@ -11,6 +11,8 @@ internal sealed class GroupNotifications : IDisposable
     private readonly Action<int> update;
     private readonly Dictionary<Guid, int> counts = [];
     private CancellationTokenSource? request;
+    private readonly HashSet<Guid> marking = [];
+    private readonly CancellationTokenSource lifetime = new();
 
     internal GroupNotifications(Action<int> update)
     {
@@ -24,32 +26,52 @@ internal sealed class GroupNotifications : IDisposable
         Check();
     }
 
-    internal void MarkSeen()
+    internal int Count(Guid group) => counts.GetValueOrDefault(group);
+
+    internal async Task MarkSeen(Membership group)
     {
+        if (!marking.Add(group.Group)) return;
         request?.Cancel();
-        counts.Clear();
-        update(0);
-        _ = Sync(true);
+        counts.Remove(group.Group, out int previous);
+        update(counts.Values.Sum());
+        try
+        {
+            if (await Read(group, true, lifetime.Token) == null && !lifetime.IsCancellationRequested)
+            {
+                counts[group.Group] = previous;
+                update(counts.Values.Sum());
+            }
+        }
+        finally
+        {
+            marking.Remove(group.Group);
+            if (!lifetime.IsCancellationRequested)
+            {
+                request?.Cancel();
+                Check();
+            }
+        }
     }
 
     private void Check()
     {
-        if (request == null) _ = Sync(false);
+        if (request == null || request.IsCancellationRequested) _ = Sync();
     }
 
-    private async Task Sync(bool markSeen)
+    private async Task Sync()
     {
         using var source = new CancellationTokenSource();
         request = source;
         try
         {
             var groups = GroupClient.Memberships();
-            var results = await Task.WhenAll(groups.Select(group => Read(group, markSeen, source.Token)));
-            if (source.IsCancellationRequested || markSeen) return;
+            var results = await Task.WhenAll(groups.Select(group => Read(group, false, source.Token)));
+            if (source.IsCancellationRequested) return;
             var previous = new Dictionary<Guid, int>(counts);
             counts.Clear();
             for (int i = 0; i < groups.Length; i++)
-                counts[groups[i].Group] = results[i] ?? previous.GetValueOrDefault(groups[i].Group);
+                if (!marking.Contains(groups[i].Group))
+                    counts[groups[i].Group] = results[i] ?? previous.GetValueOrDefault(groups[i].Group);
             update(counts.Values.Sum());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -82,6 +104,8 @@ internal sealed class GroupNotifications : IDisposable
     public void Dispose()
     {
         timer.Stop();
+        lifetime.Cancel();
+        lifetime.Dispose();
         request?.Cancel();
     }
 }

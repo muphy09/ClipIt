@@ -46,8 +46,11 @@ public partial class GroupsPage : C.UserControl, IDisposable
     private bool canSave = true;
     private string GroupUrl => $"{current!.Address}/groups/{current.Group}";
 
-    public GroupsPage()
+    private readonly GroupNotifications notifications;
+
+    internal GroupsPage(GroupNotifications notifications)
     {
+        this.notifications = notifications;
         InitializeComponent();
         CreateButton.Visibility = CreatorDevice.IsEnrolled ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
         Member.Text = Environment.UserName;
@@ -74,6 +77,21 @@ public partial class GroupsPage : C.UserControl, IDisposable
             Status.Text = "Could not read groups.json. " + ex.Message;
         }
         GroupsList.ItemsSource = memberships;
+        UpdateBadges();
+    }
+
+    internal void UpdateBadges(bool refresh = true)
+    {
+        bool changed = false;
+        for (int i = 0; i < memberships.Count; i++)
+        {
+            var group = memberships[i];
+            int count = notifications.Count(group.Group);
+            if (group.UnseenCount == count) continue;
+            memberships[i] = group with { UnseenCount = count };
+            changed = true;
+        }
+        if (changed && refresh) GroupsList.Items.Refresh();
     }
 
     internal void ShowGroups()
@@ -92,6 +110,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
             SaveMemberships(available);
             memberships.Clear();
             memberships.AddRange(available);
+            UpdateBadges(refresh: false);
             GroupsList.Items.Refresh();
         }
         Summary.Text = $"{memberships.Count} {(memberships.Count == 1 ? "group" : "groups")}";
@@ -444,8 +463,8 @@ public partial class GroupsPage : C.UserControl, IDisposable
         if (rename) ReplaceMembership(group with { Name = name });
         else
         {
-            SaveMemberships(memberships.Where(item => item != group));
-            memberships.Remove(group);
+            SaveMemberships(memberships.Where(item => item.Group != group.Group));
+            memberships.RemoveAll(item => item.Group == group.Group);
         }
         ResetBrowser();
         Status.Text = rename ? "Group renamed." : "Group deleted.";
@@ -523,8 +542,8 @@ public partial class GroupsPage : C.UserControl, IDisposable
     private async Task Leave(CancellationToken token)
     {
         using var response = await Send(GroupUrl + "/members/me", current!.Token, token, method: HttpMethod.Delete);
-        SaveMemberships(memberships.Where(item => item != current));
-        memberships.Remove(current);
+        SaveMemberships(memberships.Where(item => item.Group != current.Group));
+        memberships.RemoveAll(item => item.Group == current.Group);
         ResetBrowser();
         Status.Text = "You left the group.";
     }
@@ -582,6 +601,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
         StopThumbnails();
         thumbnails = new CancellationTokenSource();
         Clips.ItemsSource = clips;
+        _ = notifications.MarkSeen(current);
         Summary.Text = $"{clips.Length} shared {(clips.Length == 1 ? "clip" : "clips")}";
         Status.Text = clips.Length == 0 ? "Open a clip in Your Clips and select Upload to Group." : "";
     }

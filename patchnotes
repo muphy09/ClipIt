@@ -1,11 +1,12 @@
-## [v0.8.2]
+## [v0.8.3]
 
 ### What's New
 
-- Clips from Groups can be downloaded into personal Clips library
+- Clips from Groups can be downloaded into personal clips library
     - Right click the clip inside of the group
     - Downloaded clips display with a purple background inside Your Clips
 - Group List is now a Tile view
+- Group notification indicator added to Tile
 
 ### Bugfixes
 

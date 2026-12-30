@@ -597,6 +597,7 @@ public partial class ClipWindow : Wpf.Window
     }
     private void UpdateGroupsBadge(int count)
     {
+        groups?.UpdateBadges();
         GroupsBadge.Visibility = count > 0 ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
         GroupsCount.Text = count.ToString(CultureInfo.CurrentCulture);
         Wpf.Automation.AutomationProperties.SetName(GroupsNav, count > 0 ? $"Groups, {count} unseen clips" : "Groups");
@@ -604,7 +605,7 @@ public partial class ClipWindow : Wpf.Window
 
     private void Groups_Click(object sender, Wpf.RoutedEventArgs e)
     {
-        groupNotifications.MarkSeen();
+
         ShowGroups();
     }
 
@@ -612,7 +613,7 @@ public partial class ClipWindow : Wpf.Window
     {
         if (groups == null)
         {
-            groups = new GroupsPage();
+            groups = new GroupsPage(groupNotifications);
             GroupsHost.Child = groups;
         }
         SelectPage(GroupsHost, GroupsNav);

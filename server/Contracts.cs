@@ -21,6 +21,9 @@ public static class GroupCode
 public record Membership(string Address, Guid Group, string Name, string Token, string? InviteCode, bool IsOwner = false,
     int? MemberCount = null, int? ClipCount = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int UnseenCount { get; init; }
+
     public string MembersLabel => MemberCount == 1 ? "1 member" : $"{MemberCount?.ToString() ?? "–"} members";
     public string ClipsLabel => ClipCount == 1 ? "1 clip" : $"{ClipCount?.ToString() ?? "–"} clips";
 }
