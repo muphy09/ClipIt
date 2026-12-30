@@ -261,6 +261,14 @@ public partial class ClipLibrary : C.UserControl, IDisposable
         if (menu.Tag is not ClipItem item || deleting.Contains(item.Path) || Editor.Busy) menu.IsOpen = false;
         else DeleteMenuItem.IsEnabled = !item.IsLinked;
     }
+    private void Groups_Click(object sender, Wpf.RoutedEventArgs e) => OpenGroups(null);
+    private void ShareGroup_Click(object sender, Wpf.RoutedEventArgs e) => OpenGroups(MenuClip?.Path);
+
+    private void OpenGroups(string? path)
+    {
+        new GroupsWindow(path) { Owner = Wpf.Window.GetWindow(this) }.ShowDialog();
+    }
+
     private ClipItem? MenuClip => ClipsList.ContextMenu.Tag as ClipItem;
     private void Copy_Click(object sender, Wpf.RoutedEventArgs e)
     {

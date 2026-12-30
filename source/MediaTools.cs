@@ -167,6 +167,32 @@ internal static class MediaTools
         catch { preview.Dispose(); throw; }
     }
 
+    internal static async Task PrepareShare(string path, string destination, CancellationToken token)
+    {
+        var stamp = ClipStamp.Read(path);
+        var info = await Probe(path, token);
+        var mix = ClipFiles.ReadPlayback(path)?.Mix ?? info.Mix;
+        string Gain(double value) => value.ToString("0.######", CultureInfo.InvariantCulture);
+        var args = new List<string> { "-loglevel", "error", "-i", path, "-map", "0:v:0" };
+        if (info.HasStems)
+        {
+            string filter = $"[0:a:1]volume={Gain(mix.GameGain)}[g];[0:a:2]volume={Gain(mix.DiscordGain)}[d];[0:a:3]volume={Gain(mix.MicrophoneGain)}[m];[g][d][m]amix=inputs=3:normalize=0,alimiter=limit=0.98:level=0:latency=1[out]";
+            args.AddRange(["-filter_complex", filter, "-map", "[out]"]);
+        }
+        else if (info.AudioTracks > 0)
+        {
+            args.AddRange(["-map", $"0:a:{info.OriginalMixTrack ?? 0}", "-af", $"volume={Gain(mix.GameGain)}"]);
+        }
+        args.AddRange(["-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "copy", "-c:a", "aac",
+            "-movflags", "+faststart", "-n", destination]);
+        var result = await Run("ffmpeg", args, token, 900);
+        if (result.Exit != 0 || ClipStamp.Read(path) != stamp)
+            throw new IOException("Could not prepare the sharing copy. Check that the clip is available and unchanged.");
+        var output = await Probe(destination, token);
+        if (output.AudioTracks != Math.Min(1, info.AudioTracks))
+            throw new IOException("Could not verify the sharing copy's audio.");
+    }
+
     public static async Task<ClipInfo> Trim(string original, string destination, double start, double end, ClipStamp expected, CancellationToken token, MixSettings? mix = null, bool mixOnly = false)
     {
         if (start < 0 || end - start < 0.1 || !double.IsFinite(end)) throw new ArgumentException("Choose a trim range of at least 0.1 seconds.");
