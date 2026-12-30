@@ -1,4 +1,4 @@
-## [v0.8.3]
+## [v0.8.4] 12/30/26
 
 ### What's New
 
@@ -13,8 +13,7 @@
 - Corrected the playhead when viewing a Group clip to be more generous about accuracy
 
 
-
-## [v0.8.1]
+## [v0.8.1] 12/30/26
 
 ### What's New
 
@@ -34,7 +33,7 @@
 - Hovering in Your Clips now displays the correct mouse cursor
 
 
-## [v0.7.1]
+## [v0.7.1] 12/29/26
 
 ### What's New
 
@@ -51,7 +50,8 @@
 
 - Trimming a clip no longer loses the drag if the cursor goes below the window
 
-## [v0.7.0]
+
+## [v0.7.0] 11/12/26
 
 ### What's New
 
@@ -67,7 +67,7 @@
 - Deleting a clip now correctly shows the progress
 
 
-## [v0.6.9]
+## [v0.6.9] 11/11/26
 
 ### What's New
 
@@ -86,6 +86,7 @@
 ### Bugfixes
 
 - Trim timeline properly disappears when the mouse is not active in the frame
+
 
 ## [v0.6.7]
 
@@ -110,6 +111,7 @@
 - Open Folder now opens the correct file location for Portal clips
 - Fullscreen mode is no longer cut off on the bottom of the app
 
+
 ## [v0.6.3]
 
 ### What's New
@@ -132,11 +134,12 @@
 - Mark a clip as Favorite to save it in its own tab for quick access
 
 
-## [v0.6.0]
+## [v0.6.0] 11/9/26
 
 ### What's New
 
 - No longer displays milliseconds in the timecode
+
 
 ## [v0.5.9]
 
@@ -151,13 +154,17 @@
 ### Bug Fixes
 
 - Deleting a clip now works every time
+
+
 ## [v0.5.8]
 
 ### What's New
 
 - Sound feedback now plays instantly after hotkey is pressed
     - Still takes 1-2 seconds to save the cache
-## [v0.5.7]
+
+
+## [v0.5.7] 11/6/26
 
 ### What's New
 
