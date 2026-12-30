@@ -16,6 +16,7 @@ public sealed record Settings
     internal static long EstimateClipBytes(double videoMbps, int seconds) =>
         (long)Math.Ceiling((videoMbps + .192 * 4) * 1_000_000 / 8 * seconds * 1.01); // Four AAC tracks and container overhead.
     public bool Microphone { get; init; }
+    public bool NoiseSuppression { get; init; }
     public string MicrophoneDevice { get; init; } = "default";
     public const int MaximumMicrophoneBoostDb = 18;
     public int MicrophoneBoostDb { get; init; }

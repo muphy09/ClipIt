@@ -197,9 +197,29 @@
                 <StackPanel>
                   <Grid Margin="0,0,0,17"><TextBlock Text="Audio &amp; cursor" Style="{StaticResource CaptureSectionTitle}"/><TextBlock Text="SEPARATE AUDIO TRACKS" Foreground="#6289BC" FontSize="9" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid>
                   <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                    <CheckBox x:Name="MicToggle" AutomationProperties.Name="Include microphone"><StackPanel><TextBlock Text="Microphone" FontSize="12"/><TextBlock Text="Record the selected input" Style="{StaticResource MutedText}" FontSize="11" Margin="0,4,0,0"/></StackPanel></CheckBox>
-                    <CheckBox x:Name="CursorToggle" Grid.Column="2" AutomationProperties.Name="Include mouse cursor"><StackPanel><TextBlock Text="Mouse cursor" FontSize="12"/><TextBlock Text="Show the pointer in clips" Style="{StaticResource MutedText}" FontSize="11" Margin="0,4,0,0"/></StackPanel></CheckBox>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <CheckBox x:Name="MicToggle" HorizontalAlignment="Left" AutomationProperties.Name="Include microphone">
+                      <StackPanel>
+                        <TextBlock Text="Microphone" FontSize="12"/>
+                        <TextBlock Text="Record the selected input" Style="{StaticResource MutedText}" FontSize="11" Margin="0,4,0,0"/>
+                      </StackPanel>
+                    </CheckBox>
+                    <CheckBox x:Name="NoiseSuppressionToggle" Grid.Column="1" HorizontalAlignment="Left" AutomationProperties.Name="Microphone noise suppression">
+                      <StackPanel>
+                        <TextBlock Text="Noise suppression" FontSize="12"/>
+                        <TextBlock Text="Reduce background noise" Style="{StaticResource MutedText}" FontSize="11" Margin="0,4,0,0"/>
+                      </StackPanel>
+                    </CheckBox>
+                    <CheckBox x:Name="CursorToggle" Grid.Column="2" HorizontalAlignment="Left" AutomationProperties.Name="Include mouse cursor">
+                      <StackPanel>
+                        <TextBlock Text="Mouse cursor" FontSize="12"/>
+                        <TextBlock Text="Show the pointer in clips" Style="{StaticResource MutedText}" FontSize="11" Margin="0,4,0,0"/>
+                      </StackPanel>
+                    </CheckBox>
                   </Grid>
                   <Grid Margin="0,15,0,0">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="154"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -213,6 +233,7 @@
                     <Button x:Name="TestMicButton" Grid.Column="2" Content="Test Mic" Style="{StaticResource Quiet}" Click="TestMic_Click" Margin="12,0,0,0" FontSize="11"/>
                   </Grid>
                   <StackPanel x:Name="MicTestPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Live playback through your default audio output. Use headphones to avoid feedback." Style="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"/>
                     <ProgressBar x:Name="MicTestLevel" Minimum="-60" Maximum="0" Value="-60" Height="6" Foreground="#55D9AB" Background="#27364C" AutomationProperties.Name="Boosted microphone peak in dBFS"/>
                     <TextBlock x:Name="MicTestStatus" Foreground="#9DB8DB" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
                   </StackPanel>
@@ -295,6 +316,7 @@
                     <Button x:Name="RecordingTestMicButton" Grid.Column="2" Content="Test Mic" Style="{StaticResource Quiet}" Click="TestMic_Click" Margin="12,0,0,0" FontSize="11"/>
                   </Grid>
                   <StackPanel x:Name="RecordingMicTestPanel" Margin="0,0,0,12" Visibility="Collapsed">
+                    <TextBlock Text="Live playback through your default audio output. Use headphones to avoid feedback." Style="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"/>
                     <ProgressBar x:Name="RecordingMicTestLevel" Minimum="-60" Maximum="0" Value="-60" Height="6" Foreground="#55D9AB" Background="#27364C" AutomationProperties.Name="Boosted recording microphone peak in dBFS"/>
                     <TextBlock x:Name="RecordingMicTestStatus" Foreground="#9DB8DB" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
                   </StackPanel>

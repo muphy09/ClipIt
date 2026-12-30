@@ -24,6 +24,12 @@ public partial class ClipWindow
         forRecording ? (RecordingTestMicButton, RecordingMicTestPanel, RecordingMicTestLevel, RecordingMicTestStatus, RecordingMicBoost)
             : (TestMicButton, MicTestPanel, MicTestLevel, MicTestStatus, MicrophoneBoost);
 
+    private void NoiseSuppression_Changed(object sender, Wpf.RoutedEventArgs e)
+    {
+        MarkDirty(NoticeArea.Audio);
+        if (micTest != null) StartMicTest(micTest.ForRecording);
+    }
+
     private void TestMic_Click(object sender, Wpf.RoutedEventArgs e)
     {
         if (micTest != null) StopMicTest();
@@ -41,6 +47,8 @@ public partial class ClipWindow
         };
         start.ArgumentList.Add("--mic-test");
         start.ArgumentList.Add(selected?.Id ?? "default");
+        if (forRecording ? settings.NoiseSuppression : NoiseSuppressionToggle.IsChecked == true)
+            start.ArgumentList.Add("--noise-suppression");
         controls.Panel.Visibility = Wpf.Visibility.Visible;
         controls.Level.Value = controls.Level.Minimum;
         controls.Status.Text = "Connecting to microphone…";

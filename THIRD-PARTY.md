@@ -3,7 +3,7 @@
 ClipIt uses unmodified components from the official OBS Studio 33.0.1 Windows x64 distribution:
 
 - libobs and the Direct3D 11 / Windows capture graphics components.
-- win-capture, win-wasapi, obs-ffmpeg, obs-nvenc and obs-qsv11 modules.
+- win-capture, win-wasapi, obs-filters, obs-ffmpeg, obs-nvenc and obs-qsv11 modules.
 - OBS encoder-probing and FFmpeg muxer helper executables.
 - Transitive DLL dependencies supplied by the official OBS package, including FFmpeg and related codec/transport libraries.
 

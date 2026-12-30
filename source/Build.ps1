@@ -75,7 +75,7 @@ foreach ($name in @('obs-ffmpeg-mux.exe','obs-nvenc-test.exe','obs-qsv-test.exe'
 New-Item -ItemType Directory -Force (Join-Path $target 'data') | Out-Null
 Copy-Item (Join-Path $runtime 'data\libobs') (Join-Path $target 'data') -Recurse -Force
 New-Item -ItemType Directory -Force (Join-Path $target 'core') | Out-Null
-foreach ($name in @('win-capture','win-wasapi','obs-ffmpeg','obs-nvenc','obs-qsv11')) {
+foreach ($name in @('win-capture','win-wasapi','obs-filters','obs-ffmpeg','obs-nvenc','obs-qsv11')) {
     Copy-Item (Join-Path $runtime "core\$name") (Join-Path $target 'core') -Recurse -Force
 }
 $notices = Join-Path $Output 'licenses'

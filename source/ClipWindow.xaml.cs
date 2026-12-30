@@ -101,6 +101,7 @@ public partial class ClipWindow : Wpf.Window
         MicToggle.IsChecked = settings.Microphone; CursorToggle.IsChecked = settings.Cursor;
         MicrophoneBox.Items.Add(new AudioDevice(settings.MicrophoneDevice, settings.MicrophoneDevice == "default" ? "System default microphone" : "Saved microphone · checking devices…"));
         MicrophoneBox.SelectedIndex = 0;
+        NoiseSuppressionToggle.IsChecked = settings.NoiseSuppression;
         MicrophoneBoost.Value = settings.MicrophoneBoostDb;
         RefreshGameApps();
 
@@ -112,6 +113,8 @@ public partial class ClipWindow : Wpf.Window
         FpsBox.SelectionChanged += (_, _) => { SuggestBitrate(); MarkDirty(); };
         MicToggle.Checked += (_, _) => MarkDirty(NoticeArea.Audio);
         MicToggle.Unchecked += (_, _) => MarkDirty(NoticeArea.Audio);
+        NoiseSuppressionToggle.Checked += NoiseSuppression_Changed;
+        NoiseSuppressionToggle.Unchecked += NoiseSuppression_Changed;
         MicrophoneBox.SelectionChanged += (_, _) =>
         {
             if (populating) return;
@@ -326,6 +329,7 @@ public partial class ClipWindow : Wpf.Window
         Bitrate = double.TryParse(BitrateBox.Text, NumberStyles.Number, CultureInfo.InvariantCulture, out double mbps) && double.IsFinite(mbps) ? mbps.ToString("0.###", CultureInfo.InvariantCulture) : BitrateBox.Text.Trim(),
         Microphone = MicToggle.IsChecked, Cursor = CursorToggle.IsChecked,
         Device = (MicrophoneBox.SelectedItem as AudioDevice)?.Id,
+        NoiseSuppression = NoiseSuppressionToggle.IsChecked,
         Boost = (int)MicrophoneBoost.Value,
         Game = (GameAppBox.SelectedItem as CaptureApp)?.Token
     });
@@ -426,6 +430,7 @@ public partial class ClipWindow : Wpf.Window
                 Bitrate = (int)Math.Round(mbps * 1000), Microphone = MicToggle.IsChecked == true, Cursor = CursorToggle.IsChecked == true,
                 ReplaySeconds = (ReplayLengthBox.SelectedIndex + 1) * 30,
                 MicrophoneDevice = (MicrophoneBox.SelectedItem as AudioDevice)?.Id ?? "default",
+                NoiseSuppression = NoiseSuppressionToggle.IsChecked == true,
                 MicrophoneBoostDb = (int)MicrophoneBoost.Value,
                 GameWindow = (GameAppBox.SelectedItem as CaptureApp)?.Token ?? "auto",
                 Modifiers = modifiers, Key = key

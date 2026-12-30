@@ -48,6 +48,8 @@ internal static class Obs
     [DllImport(Dll, CallingConvention=C)] internal static extern nint obs_property_list_item_name(nint property, nuint index);
     [DllImport(Dll, CallingConvention=C)] internal static extern nint obs_property_list_item_string(nint property, nuint index);
     [DllImport(Dll, CallingConvention=C)] internal static extern void obs_properties_destroy(nint properties);
+    [DllImport(Dll, CallingConvention=C)] internal static extern void obs_source_set_monitoring_enabled(nint source, [MarshalAs(UnmanagedType.I1)] bool enabled);
+    [DllImport(Dll, CallingConvention=C)] internal static extern void obs_source_filter_add(nint source, nint filter);
     [DllImport(Dll, CallingConvention=C)] internal static extern void obs_source_release(nint source);
     [DllImport(Dll, CallingConvention=C)] internal static extern void obs_source_update(nint source, nint settings);
     [DllImport(Dll, CallingConvention=C)] internal static extern void obs_source_set_audio_mixers(nint source, uint mixers);

@@ -139,6 +139,7 @@ internal sealed class Recorder : IDisposable
         InitializeAudio();
         foreach (var name in new[] { "win-capture", "win-wasapi", "obs-ffmpeg", "obs-nvenc", "obs-qsv11" })
             LoadModule(runtime, name, name is "win-capture" or "win-wasapi" or "obs-ffmpeg");
+        if (settings.Microphone && settings.NoiseSuppression) LoadModule(runtime, "obs-filters", required: true);
         Obs.obs_post_load_modules();
         SendMicrophoneDevices();
         display = MakeSource(targetWindow == 0 ? "monitor_capture" : "window_capture", "Recording source", d =>
@@ -167,7 +168,7 @@ internal sealed class Recorder : IDisposable
             discord = MakeSource("wasapi_process_output_capture", "Discord", d => ConfigureProcess(d, discordApp?.Token ?? ":Chrome_WidgetWin_1:" + AppTargets.Encode(discordExecutable)));
         if (settings.Microphone)
         {
-            microphone = CreateMicrophone(settings.MicrophoneDevice);
+            CreateMicrophone(settings.MicrophoneDevice);
             Obs.obs_source_set_volume(microphone, (float)Math.Pow(10, settings.MicrophoneBoostDb / 20.0));
         }
         if (targetWindow == 0) Obs.obs_set_output_source(0, display);
@@ -386,10 +387,20 @@ internal sealed class Recorder : IDisposable
         }
         send(new("microphones", JsonSerializer.Serialize(devices)));
     }
-    private static nint CreateMicrophone(string device) => MakeSource("wasapi_input_capture", "Microphone",
-        d => Obs.obs_data_set_string(d, "device_id", string.IsNullOrEmpty(device) ? "default" : device));
+    private void CreateMicrophone(string device)
+    {
+        microphone = MakeSource("wasapi_input_capture", "Microphone",
+            d => Obs.obs_data_set_string(d, "device_id", string.IsNullOrEmpty(device) ? "default" : device));
+        if (!settings.NoiseSuppression) return;
 
-    internal static int RunMicrophoneTest(string device)
+        var filter = MakeSource("noise_suppress_filter_v2", "Noise suppression",
+            d => Obs.obs_data_set_string(d, "method", "rnnoise"));
+        // OBS retains the filter for the lifetime of the microphone source.
+        Obs.obs_source_filter_add(microphone, filter);
+        Obs.obs_source_release(filter);
+    }
+
+    internal static int RunMicrophoneTest(string device, bool noiseSuppression)
     {
         void Send(WorkerMessage message)
         {
@@ -399,13 +410,15 @@ internal sealed class Recorder : IDisposable
 
         try
         {
-            using var engine = new Recorder(new Settings(), Send);
+            using var engine = new Recorder(new Settings { NoiseSuppression = noiseSuppression }, Send);
             var (runtime, _) = engine.Initialize();
             InitializeAudio();
             LoadModule(runtime, "win-wasapi", required: true);
+            if (noiseSuppression) LoadModule(runtime, "obs-filters", required: true);
             Obs.obs_post_load_modules();
             engine.SendMicrophoneDevices();
-            engine.microphone = CreateMicrophone(device);
+            engine.CreateMicrophone(device);
+            Obs.obs_source_set_monitoring_enabled(engine.microphone, true);
             engine.microphoneMeter = engine.AttachMeter(engine.microphone, 2);
             if (engine.microphoneMeter == 0) throw new IOException("Could not open the microphone level meter.");
             var stop = Task.Run(() => Console.In.ReadLine());
