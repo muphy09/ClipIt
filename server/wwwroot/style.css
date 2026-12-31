@@ -95,6 +95,15 @@ article[style] {
   background: color-mix(in srgb, #121d2c 88%, var(--identity));
   border-color: color-mix(in srgb, #24354c 78%, var(--identity));
 }
+button.deleteComment {
+  inset: auto;
+  margin: 0;
+  background: #18263a;
+  border: 1px solid #3b506b;
+  color: #ff9c9c;
+  box-shadow: 0 4px 16px #0006;
+}
+button.deleteComment:hover, button.deleteComment:focus-visible { background: #293b54; }
 article .heading { font-size: .9rem; }
 article time { font-size: .75rem; white-space: nowrap; }
 article p { color: #d5e2f4; margin: .4rem 0 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.45; }
@@ -128,6 +137,22 @@ article p { color: #d5e2f4; margin: .4rem 0 0; overflow-wrap: anywhere; white-sp
   .details, .discussionBar { min-height: 42px; padding: .3rem 0; }
   .details, .discussionBar, #comments, #composer, .feedback { grid-column: 2; }
 }
-@media (max-height: 520px) and (orientation: portrait) {
-  .viewer:has(#comment:focus) video, .viewer:has(#comment:focus) .details { display: none; }
+/* Position the touch composer above the keyboard even when 100dvh stays unchanged. */
+#player.typing {
+  position: fixed;
+  inset: var(--visible-top) 0 auto;
+  margin: 0 auto;
+  height: var(--visible-height);
+  width: 100%;
+  border: 0;
+  border-radius: 0;
 }
+#player.typing .viewer { padding-bottom: .75rem; }
+#player.typing #composer { flex: none; }
+#player.typing #comment { font-size: 1rem; }
+#player.typing.compact .viewer { display: flex; }
+#player.typing.compact video,
+#player.typing.compact .details { display: none; }
+#player.typing.compact .playerBar,
+#player.typing.compact .discussionBar { min-height: 44px; }
+#player.typing.short .discussionBar { display: none; }

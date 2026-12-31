@@ -10,7 +10,7 @@ internal static class WebViewers
 
     public static void Map(WebApplication app, Func<string?, Group?> find, Func<Guid, Group?> lookup,
         Func<Guid, Group?, IResult> watch, Func<Guid, HttpContext, Func<Group?>, Task<IResult>> thumbnail,
-        Func<Guid, Guid, string, ClipLike?, NewComment?, IResult> discussion,
+        Func<Guid, Guid, string, ClipLike?, NewComment?, Guid?, IResult> discussion,
         Func<Guid, string, string?, bool> setBrowser)
     {
         Session? Read(HttpContext context)
@@ -73,14 +73,16 @@ internal static class WebViewers
             return Results.Ok(new { group.Name, Viewer = viewer, CanInteract = true,
                 Clips = group.Feed(session.Member).Select(clip => clip with { CanManage = false, IsUploader = false }) });
         });
-        IResult Discuss(Guid clip, HttpContext context, ClipLike? like = null, NewComment? comment = null)
+        IResult Discuss(Guid clip, HttpContext context, ClipLike? like = null, NewComment? comment = null, Guid? deleteId = null)
         {
             var session = Read(context);
-            return session == null ? Results.Unauthorized() : discussion(session.Group, clip, session.Member, like, comment);
+            return session == null ? Results.Unauthorized() : discussion(session.Group, clip, session.Member, like, comment, deleteId);
         }
         const string path = "/clips/{clip:guid}/discussion";
         web.MapGet(path, (Guid clip, HttpContext context) => Discuss(clip, context));
         web.MapPut(path, (Guid clip, HttpContext context, ClipLike like) => Discuss(clip, context, like));
+        web.MapDelete(path + "/{commentId:guid}", (Guid clip, Guid commentId, HttpContext context) =>
+            Discuss(clip, context, deleteId: commentId));
         web.MapPost(path, (Guid clip, HttpContext context, NewComment comment) => Discuss(clip, context, comment: comment));
         web.MapGet("/clips/{clip:guid}", (Guid clip, HttpContext context) => watch(clip, Access(context)));
         web.MapGet("/clips/{clip:guid}/thumbnail", (Guid clip, HttpContext context) =>

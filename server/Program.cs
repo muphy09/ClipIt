@@ -31,6 +31,15 @@ foreach (string file in Directory.EnumerateFiles(root, "*.json"))
 {
     Group group = JsonSerializer.Deserialize<Group>(File.ReadAllText(file))!;
     groups.Add(group.Id, group);
+    if (group.Discussions?.Values.Any(activity => activity.Comments.Any(entry => entry.Id == Guid.Empty)) == true)
+    {
+        var discussions = group.Discussions.ToDictionary(pair => pair.Key, pair => pair.Value with
+        {
+            Comments = pair.Value.Comments.Select(entry => entry.Id == Guid.Empty
+                ? entry with { Id = Guid.NewGuid() } : entry).ToArray()
+        });
+        Save(group with { Discussions = discussions });
+    }
 }
 foreach (string file in Directory.EnumerateFiles(root, "*.part")) File.Delete(file);
 // Recover an interrupted removal using the committed group metadata.
@@ -139,7 +148,7 @@ app.MapGet("/groups/{id:guid}", (Guid id, HttpContext context) =>
     return Results.Ok(group.Feed(Token(context)));
 });
 
-IResult Discussion(Guid id, Guid clip, string token, ClipLike? like = null, NewComment? comment = null)
+IResult Discussion(Guid id, Guid clip, string token, ClipLike? like = null, NewComment? comment = null, Guid? deleteId = null)
 {
     lock (groups)
     {
@@ -156,11 +165,18 @@ IResult Discussion(Guid id, Guid clip, string token, ClipLike? like = null, NewC
             if (!like.Liked) changed = likes.Remove(token);
             if (changed) activity = activity with { Likes = likes };
         }
+        if (deleteId != null)
+        {
+            var remaining = activity.Comments.Where(entry => entry.Id != deleteId || entry.Author != token).ToArray();
+            if (remaining.Length == activity.Comments.Length) return Results.NotFound();
+            activity = activity with { Comments = remaining };
+            changed = true;
+        }
         if (comment != null)
         {
             string? text = comment.Text?.Trim();
             if (string.IsNullOrEmpty(text) || text.Length > 1000) return Results.BadRequest();
-            var entry = new StoredComment(token, group.Members[token], text, DateTimeOffset.UtcNow, group.Color(token));
+            var entry = new StoredComment(token, group.Members[token], text, DateTimeOffset.UtcNow, group.Color(token), Guid.NewGuid());
             activity = activity with { Comments = [.. activity.Comments, entry] };
             changed = true;
         }
@@ -175,7 +191,7 @@ IResult Discussion(Guid id, Guid clip, string token, ClipLike? like = null, NewC
             liked,
             activity.Comments.Select(entry => new ClipComment(
                 group.Members.GetValueOrDefault(entry.Author, entry.Name), entry.Text, entry.Posted,
-                group.Color(entry.Author) ?? entry.Color)).ToArray(),
+                group.Color(entry.Author) ?? entry.Color, entry.Author == token ? entry.Id : null)).ToArray(),
             liked && !activity.Likes.Contains(token)));
     }
 }
@@ -183,6 +199,8 @@ IResult Discussion(Guid id, Guid clip, string token, ClipLike? like = null, NewC
 const string discussionPath = "/groups/{id:guid}/{clip:guid}/discussion";
 app.MapGet(discussionPath, (Guid id, Guid clip, HttpContext context) => Discussion(id, clip, Token(context)));
 app.MapPut(discussionPath, (Guid id, Guid clip, HttpContext context, ClipLike like) => Discussion(id, clip, Token(context), like));
+app.MapDelete(discussionPath + "/{commentId:guid}", (Guid id, Guid clip, Guid commentId, HttpContext context) =>
+    Discussion(id, clip, Token(context), deleteId: commentId));
 app.MapPost(discussionPath, (Guid id, Guid clip, HttpContext context, NewComment comment) => Discussion(id, clip, Token(context), comment: comment));
 
 app.MapGet("/groups/{id:guid}/unseen", (Guid id, HttpContext context) =>
@@ -473,7 +491,7 @@ app.MapPost("/groups/{id:guid}/{clip:guid}", async (Guid id, Guid clip, string t
 });
 app.Run();
 
-record StoredComment(string Author, string Name, string Text, DateTimeOffset Posted, string? Color = null);
+record StoredComment(string Author, string Name, string Text, DateTimeOffset Posted, string? Color = null, Guid Id = default);
 record WebBrowser(string Member);
 record ClipActivity(HashSet<string> Likes, StoredComment[] Comments);
 

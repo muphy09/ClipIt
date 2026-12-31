@@ -885,11 +885,18 @@ public partial class GroupsPage : C.UserControl, IDisposable
         Comments.ItemsSource = result.Comments;
     }
 
-    private async Task<bool> UpdateDiscussion(SharedClip clip, ClipLike? like = null, NewComment? comment = null)
+    private async void DeleteComment_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (viewedClip is { } clip && sender is C.MenuItem { DataContext: ClipComment { DeleteId: Guid id } })
+            await UpdateDiscussion(clip, deleteId: id);
+    }
+
+    private async Task<bool> UpdateDiscussion(SharedClip clip, ClipLike? like = null, NewComment? comment = null,
+        Guid? deleteId = null)
     {
         if (current == null || disposed) return false;
         var group = current;
-        bool write = like != null || comment != null;
+        bool write = like != null || comment != null || deleteId != null;
         if (write && !pendingWrites.Add(clip.Id)) return false;
         using var request = new CancellationTokenSource();
         if (viewedClip?.Id == clip.Id)
@@ -901,7 +908,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
         }
         try
         {
-            var result = await ReadDiscussion(group, clip.Id, like, comment, request.Token);
+            var result = await ReadDiscussion(group, clip.Id, like, comment, deleteId, request.Token);
             if (disposed || current?.Group != group.Group || request.IsCancellationRequested) return false;
             int index = Array.FindIndex(feed, item => item.Id == clip.Id);
             if (index < 0) return false;
@@ -951,9 +958,11 @@ public partial class GroupsPage : C.UserControl, IDisposable
     }
 
     private static async Task<ClipDiscussion> ReadDiscussion(Membership group, Guid clip, ClipLike? like,
-        NewComment? comment, CancellationToken token)
+        NewComment? comment, Guid? deleteId, CancellationToken token)
     {
         string url = $"{group.Address}/groups/{group.Group}/{clip}/discussion";
+        if (deleteId != null)
+            return await Read<ClipDiscussion>($"{url}/{deleteId}", group.Token, token, method: HttpMethod.Delete);
         if (like != null)
             return await Read<ClipDiscussion>(url, group.Token, token, () => JsonContent.Create(like), HttpMethod.Put);
         if (comment != null)

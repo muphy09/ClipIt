@@ -10,6 +10,26 @@ const comments = byId("comments");
 const heart = byId("heart");
 const input = byId("comment");
 const post = byId("post");
+const viewport = window.visualViewport;
+const touchScreen = matchMedia("(pointer: coarse)");
+
+// Some phones move the visual viewport over the layout viewport instead of resizing it.
+function fitComposer() {
+  const typing = player.open && document.activeElement === input && touchScreen.matches;
+  player.classList.toggle("typing", typing);
+  if (!typing) return;
+  const height = viewport?.height ?? window.innerHeight;
+  player.style.setProperty("--visible-height", height + "px");
+  player.style.setProperty("--visible-top", (viewport?.offsetTop ?? 0) + "px");
+  player.classList.toggle("compact", height < 540);
+  player.classList.toggle("short", height < 270);
+}
+
+input.addEventListener("focus", fitComposer);
+input.addEventListener("blur", fitComposer);
+viewport?.addEventListener("resize", fitComposer);
+viewport?.addEventListener("scroll", fitComposer);
+window.addEventListener("resize", fitComposer);
 const likeNotice = "This name already liked the clip. Use the original sign-in to remove that like.";
 let active = null;
 let read = null;
@@ -150,16 +170,36 @@ function showDiscussion(result) {
       month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
     })));
     card.append(row, element("p", item.text));
+    if (item.deleteId) {
+      const remove = element("button", "Delete", "deleteComment");
+      remove.popover = "auto";
+      card.append(remove);
+      card.oncontextmenu = event => {
+        event.preventDefault();
+        if (posting) return;
+        remove.showPopover();
+        const { width, height } = remove.getBoundingClientRect();
+        remove.style.left = Math.min(event.clientX, innerWidth - width) + "px";
+        remove.style.top = Math.min(event.clientY, innerHeight - height) + "px";
+        remove.focus();
+      };
+      remove.onclick = () => {
+        remove.hidePopover();
+        discussion("DELETE", item.deleteId);
+      };
+    }
     comments.append(card);
   }
   if (!result.comments.length) comments.append(element("p", "No comments yet.", "empty"));
 }
 
 async function requestDiscussion(clip, method, body, signal = AbortSignal.timeout(6500)) {
-  const response = await fetch("/web/clips/" + clip.id + "/discussion", {
+  const path = "/web/clips/" + clip.id + "/discussion";
+  const hasBody = method === "POST" || method === "PUT";
+  const response = await fetch(method === "DELETE" ? path + "/" + body : path, {
     method, signal,
-    headers: body ? { "Content-Type": "application/json" } : {},
-    body: body ? JSON.stringify(body) : undefined
+    headers: hasBody ? { "Content-Type": "application/json" } : {},
+    body: hasBody ? JSON.stringify(body) : undefined
   });
   if (response.status === 401) signedOut("Your session ended. Sign in again.");
   if (!response.ok) throw new Error();
@@ -193,7 +233,9 @@ async function discussion(method = "GET", body) {
     }
   } catch {
     if (view === active && (write || read === controller)) {
-      showError(method === "POST" ? "Post unconfirmed. Check comments before sending again." : "Couldn’t load the discussion.", true);
+      showError(method === "POST" ? "Post unconfirmed. Check comments before sending again."
+        : method === "DELETE" ? "Couldn’t confirm deletion. Refresh comments."
+        : "Couldn’t load the discussion.", true);
     }
   } finally {
     clearTimeout(timeout);
@@ -260,6 +302,7 @@ byId("refresh").onclick = () => run(refresh);
 byId("close").onclick = () => player.close();
 window.addEventListener("popstate", () => { if (player.open) player.close(); });
 player.onclose = () => {
+  player.classList.remove("typing", "compact", "short");
   if (history.state?.clip) history.back();
   active = null;
   read?.abort();
