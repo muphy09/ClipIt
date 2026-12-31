@@ -27,7 +27,13 @@ public record Membership(string Address, Guid Group, string Name, string Token, 
     public string MembersLabel => MemberCount == 1 ? "1 member" : $"{MemberCount?.ToString() ?? "–"} members";
     public string ClipsLabel => ClipCount == 1 ? "1 clip" : $"{ClipCount?.ToString() ?? "–"} clips";
 }
-public record GroupInfo(string Name, bool IsOwner, int? MemberCount = null, int? ClipCount = null);
+public record GroupInfo(string Name, bool IsOwner, int? MemberCount = null, int? ClipCount = null,
+    GroupFolder[]? Folders = null);
+public record NewFolder(string Name);
+public record GroupFolder(Guid Id, string Name, Guid[] Clips, bool CanDelete)
+{
+    public string ClipsLabel => Clips.Length == 1 ? "1 clip" : $"{Clips.Length} clips";
+}
 public record RenameGroup(string Name);
 public static class Profiles
 {

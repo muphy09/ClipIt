@@ -114,7 +114,10 @@ internal static class GroupClient
             HttpStatusCode.Unauthorized => "Check your Group Code or group membership.",
             HttpStatusCode.Forbidden when creatorProof != null || url.EndsWith("/creator/challenge", StringComparison.Ordinal)
                 => "This PC is not authorized to create groups on the NAS.",
+            HttpStatusCode.Forbidden when url.Contains("/folders/") => "Only the folder creator or group owner can delete this folder.",
             HttpStatusCode.Forbidden => "Only the uploader or group owner can manage this clip.",
+            HttpStatusCode.Conflict when url.EndsWith("/folders", StringComparison.Ordinal) => "A folder with that name already exists.",
+            HttpStatusCode.NotFound when url.Contains("/folders/") => "Refresh the group to check whether the folder or clip still exists.",
             HttpStatusCode.Conflict when url.EndsWith("/groups", StringComparison.Ordinal) ||
                 url.EndsWith("/members/me", StringComparison.Ordinal) => "That name is already in use in this group. Choose another name.",
             HttpStatusCode.Conflict => "This group already has an owner.",

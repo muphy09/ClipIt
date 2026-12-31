@@ -14,7 +14,7 @@ namespace ClipIt;
 
 public partial class GroupsPage : C.UserControl, IDisposable
 {
-    private enum Dialog { Create, Join, JoinIdentity, Members, Leave, Identity, Rename, Remove, RenameGroup, DeleteGroup, VerifyOwner, Created }
+    private enum Dialog { Create, Join, JoinIdentity, Members, Leave, Identity, Rename, Remove, RenameGroup, DeleteGroup, VerifyOwner, Created, NewFolder, DeleteFolder }
     private static string DefaultServer => Environment.GetEnvironmentVariable("CLIPIT_GROUP_SERVER") ?? GroupCode.PublicServer;
 
     private CancellationTokenSource? thumbnails;
@@ -120,7 +120,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
         Status.Text = memberships.Count == 0 ? "Create a group or join one with a Group Code." : "";
     }
 
-    private static async Task<Membership?> RefreshGroup(Membership group, CancellationToken token)
+    private static async Task<Membership?> RefreshGroup(Membership group, CancellationToken token, Action<GroupFolder[]?>? receiveFolders = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(7));
@@ -129,6 +129,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
             string url = $"{group.Address}/groups/{group.Group}";
             var info = await Read<GroupInfo?>(url + "/info", group.Token, timeout.Token, allowGone: true);
             if (info == null) return null;
+            receiveFolders?.Invoke(info.Folders);
             group = group with { Name = info.Name, IsOwner = info.IsOwner };
             if (info.MemberCount != null && info.ClipCount != null)
                 return group with { MemberCount = info.MemberCount, ClipCount = info.ClipCount };
@@ -150,6 +151,8 @@ public partial class GroupsPage : C.UserControl, IDisposable
         CloseDialog();
         ClosePlayer();
         current = null;
+        folders = null;
+        openFolder = null;
         discussions.Clear();
         StopThumbnails();
         visibleClips.Clear();
@@ -206,8 +209,8 @@ public partial class GroupsPage : C.UserControl, IDisposable
         CreateFields.Visibility = kind == Dialog.Create ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
         JoinFields.Visibility = kind == Dialog.Join ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
         Members.Visibility = kind == Dialog.Members ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
-        Question.Visibility = kind is Dialog.Leave or Dialog.Remove or Dialog.DeleteGroup or Dialog.VerifyOwner ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
-        RenameInput.Visibility = kind is Dialog.Rename or Dialog.RenameGroup ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        Question.Visibility = kind is Dialog.Leave or Dialog.Remove or Dialog.DeleteGroup or Dialog.VerifyOwner or Dialog.DeleteFolder ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        RenameInput.Visibility = kind is Dialog.Rename or Dialog.RenameGroup or Dialog.NewFolder ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
         VerifyOwner.Visibility = Wpf.Visibility.Collapsed;
         bool showCode = (kind is Dialog.Created or Dialog.Members) && current?.InviteCode != null;
         CodePanel.Visibility = InviteButton.Visibility = showCode ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
@@ -236,6 +239,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
         Overlay.Visibility = Wpf.Visibility.Collapsed;
         Browse.IsEnabled = true;
         selectedClip = null;
+        selectedFolder = null;
         selectedGroup = null;
         pendingInvite = null;
         Code.Clear();
@@ -285,6 +289,10 @@ public partial class GroupsPage : C.UserControl, IDisposable
             case Dialog.Rename:
             case Dialog.Remove:
                 await Run(ChangeClip, dialog == Dialog.Rename ? "Renaming…" : "Removing…");
+                break;
+            case Dialog.NewFolder:
+            case Dialog.DeleteFolder:
+                await Run(ChangeFolder, "Updating folders…");
                 break;
             case Dialog.VerifyOwner:
                 await Run(ClaimOwnership, "Verifying owner…");
@@ -478,17 +486,130 @@ public partial class GroupsPage : C.UserControl, IDisposable
         Status.Text = rename ? "Group renamed." : "Group deleted.";
     }
 
+    private GroupFolder[]? folders;
+    private Guid? openFolder;
+    private GroupFolder? selectedFolder;
+    private SharedClip? dragClip;
+    private Wpf.Point dragStart;
+
+    private static Wpf.Visibility MenuVisibility(bool visible) => visible ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+
+    private IEnumerable<GroupFolder> AvailableFolders(SharedClip clip) =>
+        (folders ?? []).Where(folder => !folder.Clips.Contains(clip.Id)).OrderBy(folder => folder.Name);
+
+    private void NewFolder_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        OpenDialog(Dialog.NewFolder, "New Folder", "Create Folder");
+        RenameInput.Clear();
+        RenameInput.Focus();
+    }
+
+    private void DeleteFolder_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (Clips.SelectedItem is not GroupFolder { CanDelete: true } folder) return;
+        OpenDialog(Dialog.DeleteFolder, "Delete Folder?", "Delete Folder");
+        selectedFolder = folder;
+        Question.Text = $"Delete {folder.Name}? Its clips will stay in the group.";
+    }
+
+    private async Task ChangeFolder(CancellationToken token)
+    {
+        string url = GroupUrl + "/folders";
+        if (dialog == Dialog.NewFolder)
+        {
+            string name = RenameInput.Text.Trim();
+            if (name.Length is < 1 or > 64 || name.Any(char.IsControl))
+                throw new FormatException("Enter a folder name of 1 to 64 characters.");
+            folders = await Read<GroupFolder[]>(url, current!.Token, token, () => JsonContent.Create(new NewFolder(name)));
+        }
+        else
+        {
+            folders = await Read<GroupFolder[]>($"{url}/{selectedFolder!.Id}", current!.Token, token, method: HttpMethod.Delete);
+        }
+        CloseDialog();
+        ApplyFilters();
+    }
+
+    private void AddToFolder_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (Clips.SelectedItem is not SharedClip clip) return;
+        var menu = new C.ContextMenu { Style = Clips.ContextMenu.Style, PlacementTarget = Clips,
+            Placement = C.Primitives.PlacementMode.MousePoint, MaxHeight = 340 };
+        foreach (var folder in AvailableFolders(clip))
+        {
+            var item = new C.MenuItem { Header = folder.Name, Style = AddToFolderItem.Style };
+            item.Click += async (_, _) => await ChangeFolderClip(folder.Id, clip, true);
+            menu.Items.Add(item);
+        }
+        menu.Template = (C.ControlTemplate)FindResource("FolderMenuTemplate");
+        Dispatcher.BeginInvoke(() => menu.IsOpen = true);
+    }
+
+    private async void RemoveFromFolder_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (Clips.SelectedItem is SharedClip clip && openFolder is Guid folder)
+            await ChangeFolderClip(folder, clip, false);
+    }
+
+    private Task ChangeFolderClip(Guid folder, SharedClip clip, bool add) => Run(async token =>
+    {
+        folders = await Read<GroupFolder[]>($"{GroupUrl}/folders/{folder}/{clip.Id}", current!.Token, token,
+            method: add ? HttpMethod.Put : HttpMethod.Delete);
+        ApplyFilters();
+    }, add ? "Adding to folder…" : "Removing from folder…");
+
+    private void ClipDrag_Start(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        dragClip = null;
+        if (openFolder != null || folders?.Length is not > 0 || e.OriginalSource is not Wpf.DependencyObject source) return;
+        for (var element = source; element != null; element = Wpf.Media.VisualTreeHelper.GetParent(element))
+        {
+            if (element is C.Button) return;
+            if (element is not C.ListBoxItem item) continue;
+            dragClip = item.DataContext as SharedClip;
+            dragStart = e.GetPosition(Clips);
+            break;
+        }
+    }
+
+    private void ClipDrag_Move(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (dragClip == null || e.LeftButton != MouseButtonState.Pressed || operation != null) return;
+        var delta = e.GetPosition(Clips) - dragStart;
+        if (Math.Abs(delta.X) < Wpf.SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(delta.Y) < Wpf.SystemParameters.MinimumVerticalDragDistance) return;
+        var clip = dragClip;
+        dragClip = null;
+        Wpf.DragDrop.DoDragDrop(Clips, clip, Wpf.DragDropEffects.Move);
+    }
+
+    private void Folder_DragOver(object sender, Wpf.DragEventArgs e)
+    {
+        e.Effects = e.Data.GetData(typeof(SharedClip)) is SharedClip clip && feed.Contains(clip)
+            ? Wpf.DragDropEffects.Move : Wpf.DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void Folder_Drop(object sender, Wpf.DragEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Wpf.FrameworkElement { DataContext: GroupFolder folder } &&
+            e.Data.GetData(typeof(SharedClip)) is SharedClip clip && feed.Contains(clip))
+            await ChangeFolderClip(folder.Id, clip, true);
+    }
+
     private void ClipMenu_Opened(object sender, Wpf.RoutedEventArgs e)
     {
-        if (operation != null || Clips.SelectedItem is not SharedClip clip)
-        {
-            Clips.ContextMenu.IsOpen = false;
-            return;
-        }
-        bool own = clip.IsUploader ?? clip.CanManage;
-        SaveClipItem.Visibility = own ? Wpf.Visibility.Collapsed : Wpf.Visibility.Visible;
-        RenameClipItem.Visibility = RemoveClipItem.Visibility = clip.CanManage ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
-        if (own && !clip.CanManage)
+        var clip = Clips.SelectedItem as SharedClip;
+        var folder = Clips.SelectedItem as GroupFolder;
+        NewFolderItem.Visibility = MenuVisibility(Clips.SelectedItem == null && openFolder == null && folders != null);
+        DeleteFolderItem.Visibility = MenuVisibility(folder?.CanDelete == true);
+        AddToFolderItem.Visibility = MenuVisibility(clip != null && folders != null);
+        AddToFolderItem.IsEnabled = clip != null && AvailableFolders(clip).Any();
+        RemoveFromFolderItem.Visibility = MenuVisibility(clip != null && openFolder != null);
+        SaveClipItem.Visibility = MenuVisibility(clip != null && !(clip.IsUploader ?? clip.CanManage));
+        RenameClipItem.Visibility = RemoveClipItem.Visibility = MenuVisibility(clip?.CanManage == true);
+        if (operation != null || Clips.ContextMenu.Items.OfType<C.MenuItem>().All(item => item.Visibility == Wpf.Visibility.Collapsed))
             Clips.ContextMenu.IsOpen = false;
     }
 
@@ -555,6 +676,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
         else
         {
             discussions.Remove(clip.Id);
+            folders = folders?.Select(folder => folder with { Clips = folder.Clips.Where(id => id != clip.Id).ToArray() }).ToArray();
             SetFeed(feed.Where(item => item.Id != clip.Id).ToArray());
         }
         Status.Text = rename ? "Clip renamed." : "Clip removed from the group.";
@@ -608,6 +730,11 @@ public partial class GroupsPage : C.UserControl, IDisposable
             ShowFolder(group);
             await Run(LoadClips, "Loading clips…");
         }
+        else if (item is GroupFolder folder)
+        {
+            openFolder = folder.Id;
+            ResetFiltersToDefault();
+        }
         else if (item is SharedClip clip)
         {
             OpenPlayer(clip);
@@ -617,6 +744,8 @@ public partial class GroupsPage : C.UserControl, IDisposable
     private void ShowFolder(Membership group)
     {
         current = group;
+        folders = null;
+        openFolder = null;
         Heading.Text = group.Name;
         BackButton.ToolTip = "All groups";
         BackButton.Visibility = Wpf.Visibility.Visible;
@@ -635,7 +764,8 @@ public partial class GroupsPage : C.UserControl, IDisposable
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var group = current!;
-        var counts = LoadCounts(group, timeout.Token);
+        GroupFolder[]? loadedFolders = folders;
+        var counts = LoadCounts(group, timeout.Token, list => loadedFolders = list);
         SharedClip[] clips;
         try
         {
@@ -653,9 +783,10 @@ public partial class GroupsPage : C.UserControl, IDisposable
         }
         StopThumbnails();
         thumbnails = new CancellationTokenSource();
+        await counts;
+        folders = loadedFolders;
         SetFeed(clips);
         _ = notifications.MarkSeen(current!);
-        await counts;
     }
 
     private void SetFeed(SharedClip[] clips)
@@ -673,23 +804,21 @@ public partial class GroupsPage : C.UserControl, IDisposable
         ApplyFilters();
     }
 
-    private async Task LoadCounts(Membership group, CancellationToken token)
+    private async Task LoadCounts(Membership group, CancellationToken token, Action<GroupFolder[]?> receiveFolders)
     {
         Membership? info;
-        try { info = await RefreshGroup(group, token); }
+        try { info = await RefreshGroup(group, token, receiveFolders); }
         catch (OperationCanceledException) { return; }
         if (info == null || current?.Group != group.Group || token.IsCancellationRequested) return;
         if (current != group) info = info with { ClipCount = current.ClipCount };
         if (info == current) return;
         current = info;
         ReplaceMembership(info);
-        Heading.Text = info.Name;
-        UpdateSummary();
     }
 
     private SharedClip[] feed = [];
     private bool updatingFilters;
-    private readonly ObservableCollection<SharedClip> visibleClips = [];
+    private readonly ObservableCollection<object> visibleClips = [];
 
     private void Options_Click(object sender, Wpf.RoutedEventArgs e)
     {
@@ -723,27 +852,38 @@ public partial class GroupsPage : C.UserControl, IDisposable
 
     private void ApplyFilters()
     {
-        var matches = feed.Where(clip =>
+        var folder = folders?.FirstOrDefault(item => item.Id == openFolder);
+        openFolder = folder?.Id;
+        var folderClips = folder == null
+            ? (folders ?? []).SelectMany(item => item.Clips).ToHashSet()
+            : folder.Clips.ToHashSet();
+        var dashboard = feed.Where(clip => folderClips.Contains(clip.Id) == (folder != null)).ToArray();
+        var matches = dashboard.Where(clip =>
             (MemberFilter.SelectedIndex <= 0 || clip.Member == (string)MemberFilter.SelectedItem) &&
             (GameFilter.SelectedIndex <= 0 || clip.Game == (string)GameFilter.SelectedItem));
         var ordered = DateOrder.SelectedIndex == 1
             ? matches.OrderBy(clip => clip.Shared)
             : matches.OrderByDescending(clip => clip.Shared);
         visibleClips.Clear();
+        if (folder == null && folders != null)
+            foreach (var item in folders.OrderBy(item => item.Name)) visibleClips.Add(item);
         foreach (var clip in ordered) visibleClips.Add(clip);
         Clips.ItemsSource = visibleClips;
         bool filtered = MemberFilter.SelectedIndex > 0 || GameFilter.SelectedIndex > 0;
         ResetFilters.Visibility = filtered || DateOrder.SelectedIndex == 1 ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
-        UpdateSummary();
-        Status.Text = feed.Length == 0 ? "Open a clip in Your Clips and select Upload to Group."
-            : visibleClips.Count == 0 ? "No clips match these filters." : "";
+        UpdateSummary(folder, dashboard.Length, filtered);
+        Status.Text = folder?.Clips.Length == 0 ? "This folder is empty."
+            : feed.Length == 0 ? "Open a clip in Your Clips and select Upload to Group."
+            : dashboard.Length > 0 && !visibleClips.OfType<SharedClip>().Any() ? "No clips match these filters." : "";
     }
 
-    private void UpdateSummary()
+    private void UpdateSummary(GroupFolder? folder, int total, bool filtered)
     {
         if (current == null) return;
-        bool filtered = MemberFilter.SelectedIndex > 0 || GameFilter.SelectedIndex > 0;
-        string count = filtered ? $"{visibleClips.Count} of {feed.Length} clips" : current.ClipsLabel;
+        Heading.Text = folder?.Name ?? current.Name;
+        BackButton.ToolTip = folder == null ? "All groups" : "Back to group";
+        string count = filtered ? $"{visibleClips.OfType<SharedClip>().Count()} of {total} clips"
+            : total == 1 ? "1 clip" : $"{total} clips";
         Summary.Text = $"{current.MembersLabel}  ·  {count}";
     }
 
@@ -922,7 +1062,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
             };
             int visible = visibleClips.IndexOf(feed[index]);
             feed[index] = updated;
-            if (visible >= 0 && visibleClips[visible] != updated) visibleClips[visible] = updated;
+            if (visible >= 0 && !Equals(visibleClips[visible], updated)) visibleClips[visible] = updated;
             if (viewedClip?.Id == clip.Id)
             {
                 viewedClip = updated;
@@ -1231,7 +1371,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
         Viewer.Visibility = Wpf.Visibility.Collapsed;
         Clips.Visibility = FolderActions.Visibility = FolderBar.Visibility = Wpf.Visibility.Visible;
         Status.Text = TimeLabel.Text = "";
-        BackButton.ToolTip = "All groups";
+        BackButton.ToolTip = openFolder == null ? "All groups" : "Back to group";
         Viewer.DataContext = null;
         Comments.ItemsSource = null;
         CommentInput.Clear();
@@ -1323,6 +1463,11 @@ public partial class GroupsPage : C.UserControl, IDisposable
     private void Back_Click(object sender, Wpf.RoutedEventArgs e)
     {
         if (viewedClip != null) ClosePlayer();
+        else if (openFolder != null)
+        {
+            openFolder = null;
+            ResetFiltersToDefault();
+        }
         else ShowGroups();
     }
 

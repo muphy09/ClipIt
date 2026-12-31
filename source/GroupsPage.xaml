@@ -1,6 +1,7 @@
 <UserControl x:Class="ClipIt.GroupsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:groups="clr-namespace:ClipIt.Groups"
              xmlns:local="clr-namespace:ClipIt"
              PreviewKeyDown="Page_KeyDown">
   <UserControl.Resources>
@@ -9,6 +10,13 @@
         <ResourceDictionary Source="Theme.xaml"/>
       </ResourceDictionary.MergedDictionaries>
       <local:ProfileImage x:Key="ProfileImage"/>
+      <ControlTemplate x:Key="FolderMenuTemplate" TargetType="ContextMenu">
+        <Border Background="#121D2C" BorderBrush="#344863" BorderThickness="1" CornerRadius="8" Padding="5" MinWidth="150">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+          </ScrollViewer>
+        </Border>
+      </ControlTemplate>
       <Style x:Key="GroupList" TargetType="ListBox">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
@@ -16,7 +24,7 @@
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="ListBox">
-              <ScrollViewer Focusable="False" Padding="{TemplateBinding Padding}">
+              <ScrollViewer Focusable="False" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
                 <ItemsPresenter/>
               </ScrollViewer>
             </ControlTemplate>
@@ -192,9 +200,14 @@
       </ListBox>
       <ListBox x:Name="Clips" Grid.Row="2" Style="{StaticResource GroupList}" Visibility="Collapsed"
                AutomationProperties.Name="Group clips" ScrollViewer.CanContentScroll="False"
-               PreviewMouseLeftButtonUp="Card_Click" KeyDown="Card_Key" PreviewMouseRightButtonDown="Card_RightClick">
+               PreviewMouseLeftButtonUp="Card_Click" KeyDown="Card_Key" PreviewMouseRightButtonDown="Card_RightClick"
+               PreviewMouseLeftButtonDown="ClipDrag_Start" PreviewMouseMove="ClipDrag_Move">
         <ListBox.ContextMenu>
           <ContextMenu Style="{StaticResource ClipContextMenu}" Opened="ClipMenu_Opened">
+            <MenuItem x:Name="NewFolderItem" Header="New Folder" Style="{StaticResource ClipMenuItem}" Click="NewFolder_Click"/>
+            <MenuItem x:Name="DeleteFolderItem" Header="Delete Folder" Style="{StaticResource ClipMenuItem}" Foreground="#FF9C9C" Click="DeleteFolder_Click"/>
+            <MenuItem x:Name="AddToFolderItem" Header="Add to Folder  ›" Style="{StaticResource ClipMenuItem}" Click="AddToFolder_Click"/>
+            <MenuItem x:Name="RemoveFromFolderItem" Header="Remove from Folder" Style="{StaticResource ClipMenuItem}" Click="RemoveFromFolder_Click"/>
             <MenuItem x:Name="SaveClipItem" Header="Save to Your Clips" Style="{StaticResource ClipMenuItem}" Click="SaveClip_Click"/>
             <MenuItem x:Name="RenameClipItem" Header="Rename" Style="{StaticResource ClipMenuItem}" Click="Rename_Click"/>
             <MenuItem x:Name="RemoveClipItem" Header="Remove from group" Style="{StaticResource ClipMenuItem}" Foreground="#FF9C9C" Click="Remove_Click"/>
@@ -210,8 +223,17 @@
             <Setter Property="Cursor" Value="Hand"/>
           </Style>
         </ListBox.ItemContainerStyle>
-        <ListBox.ItemTemplate>
-          <DataTemplate>
+        <ListBox.Resources>
+          <DataTemplate DataType="{x:Type groups:GroupFolder}">
+            <Grid Background="Transparent" AllowDrop="True" DragOver="Folder_DragOver" Drop="Folder_Drop">
+              <StackPanel VerticalAlignment="Center" Margin="16">
+                <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons" FontSize="54" Foreground="#84B7FF" HorizontalAlignment="Center"/>
+                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Style="{StaticResource CardTitle}" HorizontalAlignment="Center" Margin="0,16,0,6"/>
+                <TextBlock Text="{Binding ClipsLabel}" Style="{StaticResource MutedText}" HorizontalAlignment="Center"/>
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+          <DataTemplate DataType="{x:Type groups:SharedClip}">
             <Grid>
               <Grid.RowDefinitions>
                 <RowDefinition Height="50"/>
@@ -246,7 +268,7 @@
               </DockPanel>
             </Grid>
           </DataTemplate>
-        </ListBox.ItemTemplate>
+        </ListBox.Resources>
       </ListBox>
       <Grid x:Name="Viewer" Grid.Row="2" Visibility="Collapsed" TextElement.Foreground="#EFF4FC">
         <Grid.RowDefinitions>

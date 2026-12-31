@@ -123,9 +123,66 @@ app.MapGet("/groups/{id:guid}/info", (Guid id, HttpContext context) =>
     {
         if (!groups.ContainsKey(id)) return Results.StatusCode(410);
         var group = Access(id, context);
-        return group == null ? Results.Unauthorized() : Results.Ok(new GroupInfo(group.Name, group.Owner == Token(context), group.ActiveMembers().Count(), group.Clips.Length));
+        return group == null ? Results.Unauthorized() : Results.Ok(new GroupInfo(group.Name, group.Owner == Token(context),
+            group.ActiveMembers().Count(), group.Clips.Length, group.FolderList(Token(context))));
     }
 });
+
+const string foldersPath = "/groups/{id:guid}/folders";
+const string folderPath = foldersPath + "/{folder:guid}";
+app.MapPost(foldersPath, (Guid id, NewFolder request, HttpContext context) =>
+{
+    string? name = request.Name?.Trim();
+    if (name is not { Length: > 0 and <= 64 } || name.Any(char.IsControl)) return Results.BadRequest();
+    lock (groups)
+    {
+        var group = Access(id, context);
+        if (group == null) return Results.Unauthorized();
+        var folders = group.Folders ?? [];
+        if (folders.Any(folder => Group.SameName(folder.Name, name))) return Results.Conflict();
+        var created = new StoredFolder(Guid.NewGuid(), name, Token(context), []);
+        return SaveFolders(group, [.. folders, created], context);
+    }
+});
+
+app.MapDelete(folderPath, (Guid id, Guid folder, HttpContext context) =>
+{
+    lock (groups)
+    {
+        var group = Access(id, context);
+        if (group == null) return Results.Unauthorized();
+        var target = group.Folders?.FirstOrDefault(item => item.Id == folder);
+        if (target == null) return Results.Ok(group.FolderList(Token(context)));
+        if (!target.CanDelete(group, Token(context))) return Results.StatusCode(403);
+        return SaveFolders(group, group.Folders!.Where(item => item.Id != folder).ToArray(), context);
+    }
+});
+
+app.MapPut(folderPath + "/{clip:guid}", (Guid id, Guid folder, Guid clip, HttpContext context) =>
+    ChangeFolderClip(id, folder, clip, context, add: true));
+app.MapDelete(folderPath + "/{clip:guid}", (Guid id, Guid folder, Guid clip, HttpContext context) =>
+    ChangeFolderClip(id, folder, clip, context, add: false));
+
+IResult ChangeFolderClip(Guid id, Guid folder, Guid clip, HttpContext context, bool add)
+{
+    lock (groups)
+    {
+        var group = Access(id, context);
+        if (group == null) return Results.Unauthorized();
+        var target = group.Folders?.FirstOrDefault(item => item.Id == folder);
+        if (target == null || !group.Clips.Any(item => item.Id == clip)) return Results.NotFound();
+        if (target.Clips.Contains(clip) == add) return Results.Ok(group.FolderList(Token(context)));
+        var updated = target with { Clips = add ? [.. target.Clips, clip] : target.Clips.Where(id => id != clip).ToArray() };
+        return SaveFolders(group, group.Folders!.Select(item => item.Id == folder ? updated : item).ToArray(), context);
+    }
+}
+
+IResult SaveFolders(Group group, StoredFolder[] folders, HttpContext context)
+{
+    var updated = group with { Folders = folders };
+    Save(updated);
+    return Results.Ok(updated.FolderList(Token(context)));
+}
 
 app.MapPut("/groups/{id:guid}", (Guid id, RenameGroup request, HttpContext context) =>
 {
@@ -411,7 +468,8 @@ IResult Remove(Guid id, Guid? clip, HttpContext context)
                 var discussions = new Dictionary<Guid, ClipActivity>(group.Discussions ?? []);
                 discussions.Remove(single);
                 Save(group with { Clips = group.Clips.Where(item => item.Id != single).ToArray(),
-                    Uploaders = uploaders, Discussions = discussions });
+                    Uploaders = uploaders, Discussions = discussions,
+                    Folders = group.Folders?.Select(folder => folder.Without(single)).ToArray() });
             }
             else
             {
@@ -495,12 +553,22 @@ record StoredComment(string Author, string Name, string Text, DateTimeOffset Pos
 record WebBrowser(string Member);
 record ClipActivity(HashSet<string> Likes, StoredComment[] Comments);
 
+record StoredFolder(Guid Id, string Name, string Creator, Guid[] Clips)
+{
+    public bool CanDelete(Group group, string token) => Creator == token || group.Owner == token;
+    public StoredFolder Without(Guid clip) => this with { Clips = Clips.Where(id => id != clip).ToArray() };
+}
+
 record Group(Guid Id, string Name, string Invite, Dictionary<string, string> Members, SharedClip[] Clips,
     Dictionary<string, string>? Avatars = null, Dictionary<string, string>? Colors = null,
     string? Owner = null, Dictionary<Guid, string>? Uploaders = null,
     long Sequence = 0, Dictionary<string, long>? Seen = null, Dictionary<Guid, ClipActivity>? Discussions = null,
-    Dictionary<string, WebBrowser>? Browsers = null)
+    Dictionary<string, WebBrowser>? Browsers = null, StoredFolder[]? Folders = null)
 {
+    public GroupFolder[] FolderList(string token) => (Folders ?? [])
+        .Select(folder => new GroupFolder(folder.Id, folder.Name, folder.Clips, folder.CanDelete(this, token)))
+        .ToArray();
+
     private static readonly ClipActivity Empty = new([], []);
     public static bool SameName(string left, string right) =>
         string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
