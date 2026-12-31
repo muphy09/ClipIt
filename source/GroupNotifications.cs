@@ -91,9 +91,9 @@ internal sealed class GroupNotifications : IDisposable
         try
         {
             string url = $"{group.Address}/groups/{group.Group}/{(markSeen ? "seen" : "unseen")}";
-            using var response = await GroupClient.Send(url, group.Token, timeout.Token,
-                method: markSeen ? HttpMethod.Post : HttpMethod.Get);
-            return markSeen ? 0 : await response.Content.ReadFromJsonAsync<int>(timeout.Token);
+            if (!markSeen) return await GroupClient.Read<int>(url, group.Token, timeout.Token);
+            using var response = await GroupClient.Send(url, group.Token, timeout.Token, method: HttpMethod.Post);
+            return 0;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or System.Text.Json.JsonException)
         {

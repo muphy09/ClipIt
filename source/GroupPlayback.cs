@@ -61,21 +61,18 @@ internal sealed class GroupPlayback : IDisposable
                     return;
                 }
 
-                using var request = new HttpRequestMessage(HttpMethod.Get, clipUrl);
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+                RangeHeaderValue? range = null;
                 foreach (string line in headers)
                 {
                     if (line.StartsWith("Range:", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (!RangeHeaderValue.TryParse(line[6..].Trim(), out var range) ||
+                        if (!RangeHeaderValue.TryParse(line[6..].Trim(), out range) ||
                             range.Unit != "bytes" || range.Ranges.Count != 1)
                             return;
-                        request.Headers.Range = range;
                     }
                 }
 
-                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
-                    .ConfigureAwait(false);
+                using var response = await OpenRange(range, token).ConfigureAwait(false);
                 var content = response.Content.Headers;
                 var reply = new StringBuilder($"HTTP/1.1 {(int)response.StatusCode} {response.StatusCode}\r\n")
                     .Append("Connection: close\r\nCache-Control: private, no-store\r\nAccept-Ranges: bytes\r\n")
@@ -85,12 +82,50 @@ internal sealed class GroupPlayback : IDisposable
                 if (content.ContentRange != null) reply.Append($"Content-Range: {content.ContentRange}\r\n");
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(reply.Append("\r\n").ToString()), token).ConfigureAwait(false);
                 if (first[0] == "GET" && response.IsSuccessStatusCode)
-                    await response.Content.CopyToAsync(stream, token).ConfigureAwait(false);
+                    await CopyRange(response, stream, token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (OperationCanceledException) { Log.Write("Group playback timed out."); }
             catch (IOException) { } // Seeking or closing the player can interrupt a transfer.
             catch (HttpRequestException ex) { Log.Write("Group playback failed: " + ex.Message); }
             catch (SocketException) { }
+        }
+    }
+
+    private async Task<HttpResponseMessage> OpenRange(RangeHeaderValue? range, CancellationToken token)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, clipUrl);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
+            request.Headers.Range = range;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(attempt == 1 ? 1.5 : 4));
+            try
+            {
+                return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested && ex is OperationCanceledException or HttpRequestException)
+            {
+                Log.Write($"Group playback headers failed on attempt {attempt} ({ex.GetType().Name}).");
+                if (attempt == 2) throw;
+            }
+        }
+    }
+
+    private static async Task CopyRange(HttpResponseMessage response, NetworkStream stream, CancellationToken token)
+    {
+        using var source = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var buffer = new byte[81920];
+        while (true)
+        {
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            int read = await source.ReadAsync(buffer, deadline.Token).ConfigureAwait(false);
+            if (read == 0) return;
+            deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+            await stream.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
         }
     }
 

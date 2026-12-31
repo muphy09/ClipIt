@@ -1,3 +1,21 @@
+## [v0.8.7] 12/31/26
+
+### What's New
+
+- Group Social Features!
+    - Like and Comment on any clip inside of a group
+- Mobile Group UI/UX Update
+    - Viewing clips from a proxy (website) is now optimized for mobile devices
+    - Signing in on a proxy will allow saving the login
+- Group Tab UI/UX Update
+    - Redesigned the layout of the group dashboard
+    - Group clips can now be filtered by Member, Game, and Date
+
+### Bugfixes
+
+- Fixed an issue with the default profile icon color
+
+
 ## [v0.8.6] 12/30/26
 
 ### What's New

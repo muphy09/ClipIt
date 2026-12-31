@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>ClipIt Groups</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/viewer.js"></script>
@@ -14,13 +14,18 @@
     <button id="logout" hidden>Sign out</button>
   </header>
   <main>
-    <form id="login" hidden>
-      <h1>View a group</h1>
+    <form id="login" method="post" action="/web/session" autocomplete="on" hidden>
+      <h1>Link ClipIt</h1>
       <label for="name">Name</label>
-      <input id="name" autocomplete="nickname" maxlength="64" required>
+      <input id="name" name="username" autocomplete="username" maxlength="64" aria-describedby="nameHint" required>
+      <p id="nameHint" class="loginHint">Use the same name you set up inside of your group</p>
       <label for="code">Group Code</label>
-      <input id="code" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="32" required>
-      <button type="submit">View clips</button>
+      <div class="codeField">
+        <input id="code" name="password" type="password" autocomplete="current-password" spellcheck="false" autocapitalize="characters" maxlength="32" required>
+        <button id="reveal" type="button" aria-label="Show Group Code">Show</button>
+      </div>
+      <button type="submit" id="signIn">Sign in</button>
+      <p class="loginHint">You’ll stay signed in on this browser until you sign out or clear your cookies.</p>
     </form>
     <section id="library" hidden>
       <div class="heading"><h1 id="group"></h1><button id="refresh">Refresh</button></div>
@@ -29,9 +34,32 @@
     <p id="status" role="status"></p>
   </main>
   <dialog id="player">
-    <div class="heading"><h2 id="title"></h2><button id="close">Close</button></div>
-    <video controls playsinline preload="metadata"></video>
-    <p id="error" role="status"></p>
+    <div class="viewer">
+      <div class="playerBar">
+        <button id="close" aria-label="Back to clips">‹</button>
+        <h2 id="title"></h2>
+        <time id="date"></time>
+      </div>
+      <video controls playsinline preload="metadata"></video>
+      <div class="details">
+        <div id="poster"></div>
+        <span id="game"></span>
+      </div>
+      <div class="discussionBar">
+        <h3>Comments <span id="count"></span></h3>
+        <span id="likedBy"></span>
+        <button id="heart" aria-label="Like clip" aria-pressed="false">♡</button>
+      </div>
+      <div class="feedback" id="feedback" hidden>
+        <span id="error" role="status"></span>
+        <button id="retry">Retry</button>
+      </div>
+      <div id="comments" tabindex="0" aria-label="Comments"></div>
+      <form id="composer">
+        <input id="comment" aria-label="Add a comment" placeholder="Add a comment…" maxlength="1000" autocomplete="off" required>
+        <button id="post" type="submit">Post</button>
+      </form>
+    </div>
   </dialog>
 </body>
 </html>

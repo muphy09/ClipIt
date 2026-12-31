@@ -2,6 +2,8 @@ using ClipIt.Groups;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace ClipIt;
@@ -14,11 +16,56 @@ internal static class GroupClient
         ? JsonSerializer.Deserialize<Membership[]>(File.ReadAllText(file)) ?? []
         : [];
 
-    internal static readonly HttpClient Client = new(new HttpClientHandler
+    // The public proxy advertises a five-second idle timeout. Retire idle sockets
+    // sooner and keep slow media transfers out of the interactive request pool.
+    private static HttpClient CreateClient() => new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
-        UseCookies = false
+        UseCookies = false,
+        ConnectTimeout = TimeSpan.FromSeconds(3),
+        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(3),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
     }) { Timeout = TimeSpan.FromMinutes(15) };
+
+    private static readonly HttpClient Client = CreateClient();
+    internal static readonly HttpClient MediaClient = CreateClient();
+
+    internal static async Task<T> Read<T>(string url, string credential, CancellationToken token,
+        Func<HttpContent>? body = null, HttpMethod? method = null, bool allowGone = false)
+    {
+        // Only GET and the explicit like state can safely be repeated.
+        bool repeatable = body == null || method == HttpMethod.Put;
+        string route = url[(url.LastIndexOf('/') + 1)..];
+        if (Guid.TryParse(route, out _)) route = "clips";
+        for (int attempt = 1; ; attempt++)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            // A fresh connection to the public endpoint can stall before response headers.
+            // Retry the first stalled read quickly, but allow slow response bodies to finish.
+            var headerTimeout = repeatable && attempt == 1 ? 1.25 : 3;
+            deadline.CancelAfter(TimeSpan.FromSeconds(repeatable ? headerTimeout : 6));
+            var elapsed = Stopwatch.StartNew();
+            string phase = "headers";
+            try
+            {
+                using var response = await Send(url, credential, deadline.Token, body?.Invoke(), method, allowGone: allowGone);
+                if (response.StatusCode == HttpStatusCode.Gone) return default!;
+                phase = "body";
+                deadline.CancelAfter(TimeSpan.FromSeconds(6));
+                var result = await response.Content.ReadFromJsonAsync<T>(deadline.Token);
+                if (elapsed.ElapsedMilliseconds > 1000 || attempt > 1)
+                    Log.Write($"Group {route} attempt {attempt} completed in {elapsed.ElapsedMilliseconds} ms.");
+                return result ?? throw new IOException("The group server returned an empty response.");
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested &&
+                ex is HttpRequestException or OperationCanceledException or HttpIOException)
+            {
+                Log.Write($"Group {route} attempt {attempt} failed waiting for {phase} after {elapsed.ElapsedMilliseconds} ms ({ex.GetType().Name}).");
+                if (repeatable && attempt == 1) continue;
+                throw;
+            }
+        }
+    }
 
     internal static void SaveMemberships(IEnumerable<Membership> updated)
     {
@@ -45,7 +92,8 @@ internal static class GroupClient
     }
 
     internal static async Task<HttpResponseMessage> Send(string url, string credential, CancellationToken token,
-        HttpContent? body = null, HttpMethod? method = null, string? creatorProof = null)
+        HttpContent? body = null, HttpMethod? method = null, string? creatorProof = null, bool media = false,
+        bool allowGone = false, Guid? removalRequest = null)
     {
         using var request = new HttpRequestMessage(method ?? (body == null ? HttpMethod.Get : HttpMethod.Post), url)
         {
@@ -53,8 +101,13 @@ internal static class GroupClient
         };
         if (credential.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
         if (creatorProof != null) request.Headers.Add("X-ClipIt-Creator", creatorProof);
-        var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-        if (response.IsSuccessStatusCode) return response;
+        if (removalRequest is Guid id) request.Headers.Add("X-ClipIt-Removal", id.ToString("N"));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        if (!media) deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        var response = await (media ? MediaClient : Client).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        if (response.IsSuccessStatusCode || (allowGone && response.StatusCode == HttpStatusCode.Gone) ||
+            (removalRequest != null && (response.StatusCode == HttpStatusCode.NotFound || (int)response.StatusCode >= 500)))
+            return response;
         response.Dispose();
         throw new IOException(response.StatusCode switch
         {
@@ -62,12 +115,52 @@ internal static class GroupClient
             HttpStatusCode.Forbidden when creatorProof != null || url.EndsWith("/creator/challenge", StringComparison.Ordinal)
                 => "This PC is not authorized to create groups on the NAS.",
             HttpStatusCode.Forbidden => "Only the uploader or group owner can manage this clip.",
+            HttpStatusCode.Conflict when url.EndsWith("/groups", StringComparison.Ordinal) ||
+                url.EndsWith("/members/me", StringComparison.Ordinal) => "That name is already in use in this group. Choose another name.",
             HttpStatusCode.Conflict => "This group already has an owner.",
             HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotFound => "Check the server address and install the latest ClipIt server on the host.",
             HttpStatusCode.RequestEntityTooLarge => "This server accepts clips up to 512 MB.",
             HttpStatusCode.InsufficientStorage => "The server storage limit has been reached.",
             _ => $"Server returned HTTP {(int)response.StatusCode}."
         });
+    }
+
+    internal static async Task RemoveClip(Membership group, SharedClip clip, CancellationToken token)
+    {
+        string url = $"{group.Address}/groups/{group.Group}";
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(attempt == 1 ? 2 : 4));
+            var requestId = Guid.NewGuid();
+            var elapsed = Stopwatch.StartNew();
+            try
+            {
+                using var response = await Send($"{url}/{clip.Id}", group.Token, deadline.Token,
+                    method: HttpMethod.Delete, removalRequest: requestId);
+                Log.Write($"Group clip removal {requestId:N} attempt {attempt} returned {(int)response.StatusCode} in {elapsed.ElapsedMilliseconds} ms.");
+                if (response.IsSuccessStatusCode) return;
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested && ex is OperationCanceledException or HttpRequestException)
+            {
+                Log.Write($"Group clip removal {requestId:N} attempt {attempt} lost its response after {elapsed.ElapsedMilliseconds} ms ({ex.GetType().Name}).");
+            }
+
+            // A lost response can mean the server already committed the deletion.
+            // Check the same clip before sending another destructive request.
+            SharedClip[] remaining;
+            try { remaining = await Read<SharedClip[]>(url, group.Token, token); }
+            catch (Exception ex) when (!token.IsCancellationRequested &&
+                ex is OperationCanceledException or IOException or HttpRequestException or JsonException)
+            {
+                throw new IOException("Couldn’t confirm removal. Close this dialog and refresh the group before trying again.", ex);
+            }
+            var match = remaining.FirstOrDefault(item => item.Id == clip.Id);
+            if (match == null) return;
+            if (!match.CanManage || match.Shared != clip.Shared)
+                throw new IOException("The clip changed. Close this dialog and refresh the group.");
+        }
+        throw new IOException("The clip is still in the group. Try removing it again.");
     }
 
     internal static async Task<string> Download(Membership group, SharedClip clip, string library, CancellationToken token)
@@ -87,7 +180,7 @@ internal static class GroupClient
         for (int number = 2; File.Exists(destination); number++)
             destination = Path.Combine(folder, $"{title} ({number}).mp4");
 
-        using var response = await Send($"{group.Address}/groups/{group.Group}/{clip.Id}", group.Token, token);
+        using var response = await Send($"{group.Address}/groups/{group.Group}/{clip.Id}", group.Token, token, media: true);
         string temporary = Path.Combine(folder, $".clipit-{Guid.NewGuid():N}.part");
         var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true);
         try
@@ -120,7 +213,7 @@ internal static class GroupClient
             using var body = new UploadContent(stream, progress);
             string url = $"{group.Address}/groups/{group.Group}/{Guid.NewGuid()}?title={Uri.EscapeDataString(title)}";
             if (!string.IsNullOrWhiteSpace(game)) url += "&game=" + Uri.EscapeDataString(game);
-            using var response = await Send(url, group.Token, token, body);
+            using var response = await Send(url, group.Token, token, body, media: true);
         }
         finally { File.Delete(temp); }
     }

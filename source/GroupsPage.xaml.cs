@@ -1,5 +1,6 @@
 using ClipIt.Groups;
 using static ClipIt.GroupClient;
+using System.Collections.ObjectModel;
 using System.Net.Http;
 using System.Windows.Media.Imaging;
 using System.Net.Http.Json;
@@ -28,6 +29,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
 
     private GroupPlayback? playback;
     private readonly DispatcherTimer startupDelay = new() { Interval = TimeSpan.FromMilliseconds(180) };
+    private readonly DispatcherTimer playbackDeadline = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer overlayTimer = new() { Interval = TimeSpan.FromSeconds(2.2) };
     private Wpf.Window? fullscreen;
     private bool opening;
@@ -60,6 +62,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
         clock.Tick += (_, _) => UpdatePosition();
         seekDelay.Tick += (_, _) => ApplySeek();
         startupDelay.Tick += (_, _) => FinishStartup();
+        playbackDeadline.Tick += (_, _) => ShowPlaybackFailure(new TimeoutException("The video stream stopped responding."));
         overlayTimer.Tick += (_, _) =>
         {
             overlayTimer.Stop();
@@ -120,29 +123,20 @@ public partial class GroupsPage : C.UserControl, IDisposable
     private static async Task<Membership?> RefreshGroup(Membership group, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        timeout.CancelAfter(TimeSpan.FromSeconds(7));
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"{group.Address}/groups/{group.Group}/info");
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", group.Token);
-            using var response = await Client.SendAsync(request, timeout.Token);
-            if (response.StatusCode == System.Net.HttpStatusCode.Gone) return null;
-            if (!response.IsSuccessStatusCode) return group;
-            var info = await response.Content.ReadFromJsonAsync<GroupInfo>(timeout.Token);
-            if (info == null) return group;
+            string url = $"{group.Address}/groups/{group.Group}";
+            var info = await Read<GroupInfo?>(url + "/info", group.Token, timeout.Token, allowGone: true);
+            if (info == null) return null;
             group = group with { Name = info.Name, IsOwner = info.IsOwner };
             if (info.MemberCount != null && info.ClipCount != null)
                 return group with { MemberCount = info.MemberCount, ClipCount = info.ClipCount };
 
             // Older servers expose counts through the existing membership and clip lists.
-            string url = $"{group.Address}/groups/{group.Group}";
-            using var members = await Send(url + "/members", group.Token, timeout.Token);
-            using var clips = await Send(url, group.Token, timeout.Token);
-            return group with
-            {
-                MemberCount = (await members.Content.ReadFromJsonAsync<GroupMember[]>(timeout.Token))?.Length,
-                ClipCount = (await clips.Content.ReadFromJsonAsync<SharedClip[]>(timeout.Token))?.Length
-            };
+            var members = await Read<GroupMember[]>(url + "/members", group.Token, timeout.Token);
+            var clips = await Read<SharedClip[]>(url, group.Token, timeout.Token);
+            return group with { MemberCount = members.Length, ClipCount = clips.Length };
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or JsonException)
         {
@@ -156,12 +150,14 @@ public partial class GroupsPage : C.UserControl, IDisposable
         CloseDialog();
         ClosePlayer();
         current = null;
+        discussions.Clear();
         StopThumbnails();
-        Clips.ItemsSource = null;
+        visibleClips.Clear();
         GroupsList.Items.Refresh();
         GroupsList.SelectedIndex = -1;
         GroupsList.Visibility = GroupActions.Visibility = Wpf.Visibility.Visible;
-        FolderActions.Visibility = FolderBar.Visibility = Clips.Visibility = Wpf.Visibility.Collapsed;
+        BackButton.Visibility = FolderActions.Visibility = FolderBar.Visibility = Clips.Visibility = Wpf.Visibility.Collapsed;
+        feed = [];
         Heading.Text = "Groups";
         Summary.Text = $"{memberships.Count} {(memberships.Count == 1 ? "group" : "groups")}";
         GroupActions.IsEnabled = canSave;
@@ -245,12 +241,17 @@ public partial class GroupsPage : C.UserControl, IDisposable
         Code.Clear();
         GroupCodeDisplay.Clear();
         Members.ItemsSource = null;
+        RetryMembers.Visibility = Wpf.Visibility.Collapsed;
     }
 
     private void Dismiss_Click(object sender, Wpf.RoutedEventArgs e)
     {
-        if (operation != null) operation.Cancel();
-        else CloseDialog();
+        if (operation != null)
+        {
+            operation.Cancel();
+            if (dialog != Dialog.Members) return;
+        }
+        CloseDialog();
     }
 
     private void Create_Click(object sender, Wpf.RoutedEventArgs e) => OpenDialog(Dialog.Create, "Create Group", "Create Group");
@@ -306,10 +307,12 @@ public partial class GroupsPage : C.UserControl, IDisposable
             throw new FormatException("Enter a name and select a profile icon and color.");
         if (name == "") throw new FormatException("Enter a group name.");
         string? proof = create ? await CreatorDevice.Proof(address, token) : null;
-        using var response = await Send(address + "/groups", invite.Code, token,
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        using var response = await Send(address + "/groups", invite.Code, timeout.Token,
             JsonContent.Create(new JoinRequest(Member.Text.Trim(), name, AvatarPicker.SelectedItem as string, ColorPicker.SelectedItem as string)),
             creatorProof: proof);
-        var group = (await response.Content.ReadFromJsonAsync<Membership>(token))! with { Address = address };
+        var group = (await response.Content.ReadFromJsonAsync<Membership>(timeout.Token))! with { Address = address };
         if (memberships.Any(item => item.Group == group.Group))
             throw new IOException("You already joined this group.");
         SaveMemberships(memberships.Append(group));
@@ -345,8 +348,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
 
     private async Task<GroupMember[]> ReadMembers(CancellationToken token)
     {
-        using var response = await Send(GroupUrl + "/members", current!.Token, token);
-        return await response.Content.ReadFromJsonAsync<GroupMember[]>(token) ?? [];
+        return await Read<GroupMember[]>(GroupUrl + "/members", current!.Token, token);
     }
 
     private async void Identity_Click(object sender, Wpf.RoutedEventArgs e)
@@ -380,6 +382,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
     private async void Members_Click(object sender, Wpf.RoutedEventArgs e)
     {
         OpenDialog(Dialog.Members, "Members", "");
+        RetryMembers.Visibility = Wpf.Visibility.Collapsed;
         await Run(async token =>
         {
             var members = await ReadMembers(token);
@@ -389,6 +392,11 @@ public partial class GroupsPage : C.UserControl, IDisposable
             DialogTitle.Text = $"Members ({members.Length})";
             DialogStatus.Text = "";
         }, "Loading members…");
+        if (Overlay.Visibility == Wpf.Visibility.Visible && Members.ItemsSource == null)
+        {
+            if (DialogStatus.Text == "Connection timed out.") DialogStatus.Text = "Couldn’t load members. Try again.";
+            RetryMembers.Visibility = Wpf.Visibility.Visible;
+        }
     }
 
     private void VerifyOwner_Click(object sender, Wpf.RoutedEventArgs e)
@@ -526,10 +534,29 @@ public partial class GroupsPage : C.UserControl, IDisposable
         bool rename = dialog == Dialog.Rename;
         string name = RenameInput.Text.Trim();
         if (rename && name.Length == 0) throw new FormatException("Enter a clip name.");
-        using var response = await Send($"{GroupUrl}/{clip.Id}", current!.Token, token,
-            rename ? JsonContent.Create(new RenameClip(name)) : null, rename ? HttpMethod.Put : HttpMethod.Delete);
+        if (rename)
+        {
+            using var response = await Send($"{GroupUrl}/{clip.Id}", current!.Token, token,
+                JsonContent.Create(new RenameClip(name)), HttpMethod.Put);
+        }
+        else
+        {
+            await RemoveClip(current!, clip, token);
+        }
         CloseDialog();
-        await LoadClips(token);
+        if (rename)
+        {
+            var updated = clip with { Title = name };
+            int index = Array.FindIndex(feed, item => item.Id == clip.Id);
+            if (index >= 0) feed[index] = updated;
+            int visible = visibleClips.IndexOf(clip);
+            if (visible >= 0) visibleClips[visible] = updated;
+        }
+        else
+        {
+            discussions.Remove(clip.Id);
+            SetFeed(feed.Where(item => item.Id != clip.Id).ToArray());
+        }
         Status.Text = rename ? "Clip renamed." : "Clip removed from the group.";
     }
 
@@ -550,7 +577,13 @@ public partial class GroupsPage : C.UserControl, IDisposable
 
     private async void Card_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        if (sender is C.ListBox list && e.OriginalSource is Wpf.DependencyObject source &&
+        if (e.OriginalSource is not Wpf.DependencyObject source) return;
+        for (var element = source; element != null; element = System.Windows.Media.VisualTreeHelper.GetParent(element))
+        {
+            if (element is C.Button) return;
+            if (element is C.ListBoxItem) break;
+        }
+        if (sender is C.ListBox list &&
             C.ItemsControl.ContainerFromElement(list, source) is C.ListBoxItem item)
         {
             e.Handled = true;
@@ -560,7 +593,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
 
     private async void Card_Key(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && sender is C.ListBox list)
+        if (e.Key == Key.Enter && sender is C.ListBox list && e.OriginalSource is not C.Button)
         {
             e.Handled = true;
             await OpenCard(list.SelectedItem);
@@ -585,25 +618,133 @@ public partial class GroupsPage : C.UserControl, IDisposable
     {
         current = group;
         Heading.Text = group.Name;
-        Summary.Text = group.Address;
+        BackButton.ToolTip = "All groups";
+        BackButton.Visibility = Wpf.Visibility.Visible;
+        feed = [];
+        ResetFiltersToDefault();
         GroupActions.Visibility = GroupsList.Visibility = Wpf.Visibility.Collapsed;
         FolderActions.Visibility = FolderBar.Visibility = Clips.Visibility = Wpf.Visibility.Visible;
         StopThumbnails();
-        Clips.ItemsSource = null;
+        visibleClips.Clear();
     }
 
     private async void Refresh_Click(object sender, Wpf.RoutedEventArgs e) => await Run(LoadClips, "Loading clips…");
 
     private async Task LoadClips(CancellationToken token)
     {
-        using var response = await Send(GroupUrl, current!.Token, token);
-        var clips = await response.Content.ReadFromJsonAsync<SharedClip[]>(token) ?? [];
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        var group = current!;
+        var counts = LoadCounts(group, timeout.Token);
+        SharedClip[] clips;
+        try
+        {
+            clips = await Read<SharedClip[]>(GroupUrl, group.Token, timeout.Token);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new IOException("The group server took too long to respond. Select Refresh to try again.");
+        }
+        catch
+        {
+            timeout.Cancel();
+            await counts;
+            throw;
+        }
         StopThumbnails();
         thumbnails = new CancellationTokenSource();
-        Clips.ItemsSource = clips;
-        _ = notifications.MarkSeen(current);
-        Summary.Text = $"{clips.Length} shared {(clips.Length == 1 ? "clip" : "clips")}";
-        Status.Text = clips.Length == 0 ? "Open a clip in Your Clips and select Upload to Group." : "";
+        SetFeed(clips);
+        _ = notifications.MarkSeen(current!);
+        await counts;
+    }
+
+    private void SetFeed(SharedClip[] clips)
+    {
+        if (current!.ClipCount != clips.Length)
+        {
+            current = current with { ClipCount = clips.Length };
+            ReplaceMembership(current);
+        }
+        feed = clips;
+        updatingFilters = true;
+        UpdateChoices(MemberFilter, "All members", clips.Select(clip => clip.Member));
+        UpdateChoices(GameFilter, "All games", clips.Select(clip => clip.Game).OfType<string>());
+        updatingFilters = false;
+        ApplyFilters();
+    }
+
+    private async Task LoadCounts(Membership group, CancellationToken token)
+    {
+        Membership? info;
+        try { info = await RefreshGroup(group, token); }
+        catch (OperationCanceledException) { return; }
+        if (info == null || current?.Group != group.Group || token.IsCancellationRequested) return;
+        if (current != group) info = info with { ClipCount = current.ClipCount };
+        if (info == current) return;
+        current = info;
+        ReplaceMembership(info);
+        Heading.Text = info.Name;
+        UpdateSummary();
+    }
+
+    private SharedClip[] feed = [];
+    private bool updatingFilters;
+    private readonly ObservableCollection<SharedClip> visibleClips = [];
+
+    private void Options_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        var button = (C.Button)sender;
+        button.ContextMenu.PlacementTarget = button;
+        button.ContextMenu.Placement = C.Primitives.PlacementMode.Bottom;
+        button.ContextMenu.IsOpen = true;
+    }
+
+    private static void UpdateChoices(C.ComboBox filter, string label, IEnumerable<string> values)
+    {
+        var selected = filter.SelectedIndex > 0 ? filter.SelectedItem : null;
+        filter.ItemsSource = new[] { label }.Concat(values.Distinct().Order()).ToArray();
+        filter.SelectedIndex = selected == null ? 0 : Math.Max(0, filter.Items.IndexOf(selected));
+    }
+
+    private void Reset_Click(object sender, Wpf.RoutedEventArgs e) => ResetFiltersToDefault();
+
+    private void ResetFiltersToDefault()
+    {
+        updatingFilters = true;
+        MemberFilter.SelectedIndex = GameFilter.SelectedIndex = DateOrder.SelectedIndex = 0;
+        updatingFilters = false;
+        ApplyFilters();
+    }
+
+    private void Filter_Changed(object sender, C.SelectionChangedEventArgs e)
+    {
+        if (Clips != null && !updatingFilters) ApplyFilters();
+    }
+
+    private void ApplyFilters()
+    {
+        var matches = feed.Where(clip =>
+            (MemberFilter.SelectedIndex <= 0 || clip.Member == (string)MemberFilter.SelectedItem) &&
+            (GameFilter.SelectedIndex <= 0 || clip.Game == (string)GameFilter.SelectedItem));
+        var ordered = DateOrder.SelectedIndex == 1
+            ? matches.OrderBy(clip => clip.Shared)
+            : matches.OrderByDescending(clip => clip.Shared);
+        visibleClips.Clear();
+        foreach (var clip in ordered) visibleClips.Add(clip);
+        Clips.ItemsSource = visibleClips;
+        bool filtered = MemberFilter.SelectedIndex > 0 || GameFilter.SelectedIndex > 0;
+        ResetFilters.Visibility = filtered || DateOrder.SelectedIndex == 1 ? Wpf.Visibility.Visible : Wpf.Visibility.Collapsed;
+        UpdateSummary();
+        Status.Text = feed.Length == 0 ? "Open a clip in Your Clips and select Upload to Group."
+            : visibleClips.Count == 0 ? "No clips match these filters." : "";
+    }
+
+    private void UpdateSummary()
+    {
+        if (current == null) return;
+        bool filtered = MemberFilter.SelectedIndex > 0 || GameFilter.SelectedIndex > 0;
+        string count = filtered ? $"{visibleClips.Count} of {feed.Length} clips" : current.ClipsLabel;
+        Summary.Text = $"{current.MembersLabel}  ·  {count}";
     }
 
     private void StopThumbnails()
@@ -617,10 +758,12 @@ public partial class GroupsPage : C.UserControl, IDisposable
     {
         if (sender is not C.Image { DataContext: SharedClip clip } image || thumbnails == null || current == null) return;
         var token = thumbnails.Token;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
         try
         {
-            using var response = await Send($"{GroupUrl}/{clip.Id}/thumbnail", current.Token, token);
-            using var data = new MemoryStream(await response.Content.ReadAsByteArrayAsync(token));
+            using var response = await Send($"{GroupUrl}/{clip.Id}/thumbnail", current.Token, timeout.Token, media: true);
+            using var data = new MemoryStream(await response.Content.ReadAsByteArrayAsync(timeout.Token));
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
@@ -629,10 +772,10 @@ public partial class GroupsPage : C.UserControl, IDisposable
             bitmap.EndInit();
             if (!token.IsCancellationRequested && ReferenceEquals(image.DataContext, clip)) image.Source = bitmap;
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            Log.Write("Group thumbnail unavailable: " + ex.Message);
+            Log.Write("Group thumbnail unavailable: " + ex.GetType().Name);
             if (!token.IsCancellationRequested && ex is IOException) Status.Text = ex.Message;
         }
     }
@@ -643,12 +786,14 @@ public partial class GroupsPage : C.UserControl, IDisposable
         viewedClip = clip;
         retryPosition = resume;
         resumeAfterRetry = resume.HasValue;
-        ClipTitle.Text = clip.Title;
-        BackLabel.Text = "Back to clips";
-        Clips.Visibility = RefreshButton.Visibility = Wpf.Visibility.Collapsed;
+        Viewer.DataContext = clip;
+        BackButton.ToolTip = "Back to clips";
+        Clips.Visibility = FolderActions.Visibility = FolderBar.Visibility = Wpf.Visibility.Collapsed;
+        RefreshDiscussion(clip);
         Viewer.Visibility = Wpf.Visibility.Visible;
         Progress.IsEnabled = PlayButton.IsEnabled = FullscreenButton.IsEnabled = false;
         opening = true;
+        playbackDeadline.Start();
         ready = primed = false;
         Player.IsMuted = true;
         Player.Opacity = 0;
@@ -660,11 +805,160 @@ public partial class GroupsPage : C.UserControl, IDisposable
         if (VideoArea.IsMouseOver) ShowOverlay();
         try
         {
-            playback = new GroupPlayback(Client, $"{GroupUrl}/{clip.Id}", current!.Token);
+            playback = new GroupPlayback(MediaClient, $"{GroupUrl}/{clip.Id}", current!.Token);
             Player.Source = playback.Source;
             Player.Play();
         }
         catch (Exception ex) { ShowPlaybackFailure(ex); }
+    }
+
+    private void Comment_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (operation != null || ((C.Button)sender).DataContext is not SharedClip clip) return;
+        OpenPlayer(clip);
+        CommentInput.Focus();
+    }
+
+    private async void Like_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (sender is not C.Button { DataContext: SharedClip clip } button || pendingWrites.Contains(clip.Id)) return;
+        if (clip.LikeLocked)
+        {
+            Status.Text = "This name already liked the clip. Use the original sign-in to remove that like.";
+            return;
+        }
+        button.IsEnabled = false;
+        try { await UpdateDiscussion(clip, new ClipLike(!clip.Liked)); }
+        finally { button.IsEnabled = true; }
+    }
+
+    private void Comment_Changed(object sender, C.TextChangedEventArgs e)
+    {
+        PostComment.IsEnabled = !CommentInput.IsReadOnly && !string.IsNullOrWhiteSpace(CommentInput.Text);
+    }
+
+    private void Comment_Key(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        Post_Click(sender, e);
+    }
+
+    private async void Post_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (viewedClip == null || !PostComment.IsEnabled) return;
+        var clip = viewedClip;
+        var comment = new NewComment(CommentInput.Text);
+        if (await UpdateDiscussion(clip, comment: comment) && viewedClip?.Id == clip.Id && CommentInput.Text == comment.Text)
+            CommentInput.Clear();
+    }
+
+    private readonly Dictionary<Guid, ClipDiscussion> discussions = [];
+    private readonly HashSet<Guid> pendingWrites = [];
+    private CancellationTokenSource? discussionRead;
+
+    private void RetryDiscussion_Click(object sender, Wpf.RoutedEventArgs e)
+    {
+        if (viewedClip != null) RefreshDiscussion(viewedClip);
+    }
+
+    private void RefreshDiscussion(SharedClip clip)
+    {
+        RetryDiscussion.Visibility = Wpf.Visibility.Collapsed;
+        if (discussions.TryGetValue(clip.Id, out var cached)) ShowDiscussion(cached);
+        else LikedBy.Text = "Loading discussion…";
+        SetPosting(pendingWrites.Contains(clip.Id));
+        if (!pendingWrites.Contains(clip.Id)) _ = UpdateDiscussion(clip);
+    }
+
+    private void SetPosting(bool pending)
+    {
+        ViewerLike.IsEnabled = !pending;
+        CommentInput.IsReadOnly = pending;
+        PostComment.Content = pending ? "Sending…" : "Post";
+        PostComment.IsEnabled = !pending && !string.IsNullOrWhiteSpace(CommentInput.Text);
+    }
+
+    private void ShowDiscussion(ClipDiscussion result)
+    {
+        LikedBy.Text = "Liked by: " + (result.LikedBy.Length == 0 ? "No one yet" : string.Join(", ", result.LikedBy));
+        Comments.ItemsSource = result.Comments;
+    }
+
+    private async Task<bool> UpdateDiscussion(SharedClip clip, ClipLike? like = null, NewComment? comment = null)
+    {
+        if (current == null || disposed) return false;
+        var group = current;
+        bool write = like != null || comment != null;
+        if (write && !pendingWrites.Add(clip.Id)) return false;
+        using var request = new CancellationTokenSource();
+        if (viewedClip?.Id == clip.Id)
+        {
+            discussionRead?.Cancel();
+            discussionRead = write ? null : request;
+            RetryDiscussion.Visibility = Wpf.Visibility.Collapsed;
+            if (write) SetPosting(true);
+        }
+        try
+        {
+            var result = await ReadDiscussion(group, clip.Id, like, comment, request.Token);
+            if (disposed || current?.Group != group.Group || request.IsCancellationRequested) return false;
+            int index = Array.FindIndex(feed, item => item.Id == clip.Id);
+            if (index < 0) return false;
+            discussions[clip.Id] = result;
+            var updated = feed[index] with
+            {
+                LikeCount = result.LikedBy.Length,
+                Liked = result.Liked,
+                LikeLocked = result.LikeLocked,
+                CommentCount = result.Comments.Length
+            };
+            int visible = visibleClips.IndexOf(feed[index]);
+            feed[index] = updated;
+            if (visible >= 0 && visibleClips[visible] != updated) visibleClips[visible] = updated;
+            if (viewedClip?.Id == clip.Id)
+            {
+                viewedClip = updated;
+                Viewer.DataContext = updated;
+                ShowDiscussion(result);
+                if (comment != null) CommentScroll.ScrollToEnd();
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (request.IsCancellationRequested || disposed || current?.Group != group.Group) return false;
+            string error = ex is OperationCanceledException
+                ? comment != null ? "Post unconfirmed. Refresh before posting again." : "Discussion timed out."
+                : ex.Message;
+            if (viewedClip?.Id == clip.Id)
+            {
+                LikedBy.Text = error;
+                RetryDiscussion.Visibility = Wpf.Visibility.Visible;
+            }
+            else if (write) Status.Text = error;
+            return false;
+        }
+        finally
+        {
+            if (discussionRead == request) discussionRead = null;
+            if (write)
+            {
+                pendingWrites.Remove(clip.Id);
+                if (viewedClip?.Id == clip.Id) SetPosting(false);
+            }
+        }
+    }
+
+    private static async Task<ClipDiscussion> ReadDiscussion(Membership group, Guid clip, ClipLike? like,
+        NewComment? comment, CancellationToken token)
+    {
+        string url = $"{group.Address}/groups/{group.Group}/{clip}/discussion";
+        if (like != null)
+            return await Read<ClipDiscussion>(url, group.Token, token, () => JsonContent.Create(like), HttpMethod.Put);
+        if (comment != null)
+            return await Read<ClipDiscussion>(url, group.Token, token, () => JsonContent.Create(comment));
+        return await Read<ClipDiscussion>(url, group.Token, token);
     }
 
     private void Player_Opened(object sender, Wpf.RoutedEventArgs e)
@@ -696,6 +990,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
             return;
         }
         opening = false;
+        playbackDeadline.Stop();
         Player.Opacity = 1;
         PlayerPlaceholder.Visibility = Wpf.Visibility.Collapsed;
         Status.Text = "";
@@ -747,6 +1042,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
     {
         if (playback == null) return;
         buffering = true;
+        playbackDeadline.Start();
         startupDelay.Stop();
         Status.Text = "Buffering…";
     }
@@ -755,6 +1051,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
     {
         if (playback == null) return;
         buffering = false;
+        if (!opening) playbackDeadline.Stop();
         if (opening && ready) startupDelay.Start();
         else Status.Text = "";
     }
@@ -896,6 +1193,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
 
     private void StopStream()
     {
+        playbackDeadline.Stop();
         clock.Stop();
         seekDelay.Stop();
         startupDelay.Stop();
@@ -917,12 +1215,17 @@ public partial class GroupsPage : C.UserControl, IDisposable
         ExitFullscreen();
         HideOverlay();
         StopStream();
+        discussionRead?.Cancel();
+        discussionRead = null;
         viewedClip = null;
         retryPosition = null;
         Viewer.Visibility = Wpf.Visibility.Collapsed;
-        Clips.Visibility = RefreshButton.Visibility = Wpf.Visibility.Visible;
-        Status.Text = ClipTitle.Text = TimeLabel.Text = "";
-        BackLabel.Text = "All groups";
+        Clips.Visibility = FolderActions.Visibility = FolderBar.Visibility = Wpf.Visibility.Visible;
+        Status.Text = TimeLabel.Text = "";
+        BackButton.ToolTip = "All groups";
+        Viewer.DataContext = null;
+        Comments.ItemsSource = null;
+        CommentInput.Clear();
         Progress.Value = 0;
     }
 
@@ -1018,6 +1321,7 @@ public partial class GroupsPage : C.UserControl, IDisposable
     {
         if (viewedClip != null && Overlay.Visibility != Wpf.Visibility.Visible)
         {
+            if (CommentInput.IsKeyboardFocusWithin && e.Key != Key.Escape) return;
             if (e.Key == Key.F && FullscreenButton.IsEnabled) Fullscreen_Click(sender, e);
             else if (e.Key == Key.Space && PlayButton.IsEnabled && e.OriginalSource is not (C.Button or C.ComboBox)) Play_Click(sender, e);
             else if (e.Key == Key.Escape && fullscreen != null) ExitFullscreen();

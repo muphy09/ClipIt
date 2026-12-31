@@ -41,8 +41,16 @@ public record GroupMember(string Name, bool IsSelf, string? Avatar = null, strin
 public record JoinRequest(string Member, string? GroupName, string? Avatar = null, string? Color = null);
 public record Identity(string Name, string Avatar, string Color);
 public record RenameClip(string Title);
+public record ClipLike(bool Liked);
+public record NewComment(string Text);
+public record ClipComment(string Member, string Text, DateTimeOffset Posted, string? Color = null);
+public record ClipDiscussion(string[] LikedBy, bool Liked, ClipComment[] Comments, bool LikeLocked = false);
 public record SharedClip(Guid Id, string Title, string Member, DateTimeOffset Shared, long Size,
     string? Avatar = null, string? Color = null, long Sequence = 0, bool CanManage = false, string? Game = null, bool? IsUploader = null)
 {
+    public int LikeCount { get; init; }
+    public bool Liked { get; init; }
+    public bool LikeLocked { get; init; }
+    public int CommentCount { get; init; }
     public override string ToString() => $"{Title}   ·   {Member}   ·   {Shared.LocalDateTime:g}   ·   {Size / 1048576d:F1} MB";
 }

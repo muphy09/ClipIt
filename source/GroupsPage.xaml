@@ -37,6 +37,52 @@
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
       </Style>
+      <DataTemplate x:Key="Poster">
+        <DockPanel>
+          <Border DockPanel.Dock="Left" Width="30" Height="30" CornerRadius="15" Margin="0,0,10,0"
+                  Background="{Binding Color, TargetNullValue=#609CFA}">
+            <Grid>
+              <TextBlock FontFamily="Segoe Fluent Icons" Foreground="#151F34" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Avatar}" Value="{x:Null}"><Setter Property="Text" Value="&#xE77B;"/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+              <Image Source="{Binding Avatar, Converter={StaticResource ProfileImage}}" Margin="3"/>
+            </Grid>
+          </Border>
+          <TextBlock Text="{Binding Member}" FontWeight="SemiBold" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" ToolTip="{Binding Member}"/>
+        </DockPanel>
+      </DataTemplate>
+      <Style x:Key="Reaction" TargetType="Button" BasedOn="{StaticResource Quiet}">
+        <Setter Property="Padding" Value="6,2"/>
+        <Setter Property="MinWidth" Value="36"/>
+        <Setter Property="Foreground" Value="#B8CBE4"/>
+        <Setter Property="Cursor" Value="Hand"/>
+      </Style>
+      <DataTemplate x:Key="Heart">
+        <StackPanel>
+          <TextBlock Text="{Binding LikeCount}" FontSize="11" HorizontalAlignment="Center"/>
+          <Path Width="19" Height="18" Stretch="Uniform" StrokeThickness="1.7"
+                Data="M10,18 L2,10 C-4,3 5,-3 10,3 C15,-3 24,3 18,10 Z">
+            <Path.Style>
+              <Style TargetType="Path">
+                <Setter Property="Stroke" Value="#B8CBE4"/>
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Liked}" Value="True">
+                    <Setter Property="Stroke" Value="#FF7491"/>
+                    <Setter Property="Fill" Value="#FF7491"/>
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Path.Style>
+          </Path>
+        </StackPanel>
+      </DataTemplate>
     </ResourceDictionary>
   </UserControl.Resources>
   <Grid>
@@ -47,22 +93,29 @@
         <RowDefinition Height="*"/>
         <RowDefinition Height="Auto"/>
       </Grid.RowDefinitions>
-      <DockPanel Margin="0,0,0,22">
+      <DockPanel Margin="0,0,0,16">
+        <Button x:Name="BackButton" DockPanel.Dock="Left" Visibility="Collapsed" Click="Back_Click"
+                Style="{StaticResource Quiet}" Margin="0,0,10,0" Padding="10" AutomationProperties.Name="Back">
+          <TextBlock Text="&#xE72B;" Style="{StaticResource Icon}" Margin="0"/>
+        </Button>
         <StackPanel x:Name="GroupActions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
           <Button x:Name="CreateButton" Content="Create Group" Style="{StaticResource Primary}" Click="Create_Click"/>
           <Button Content="Join Group" Margin="8,0,0,0" Click="Join_Click"/>
         </StackPanel>
         <StackPanel x:Name="FolderActions" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
-          <Button Content="Identity" Click="Identity_Click" Margin="0,0,8,0"/>
-          <Button Click="Members_Click" AutomationProperties.Name="Members">
+          <Button x:Name="RefreshButton" Click="Refresh_Click" Style="{StaticResource Quiet}" ToolTip="Refresh clips"
+                  AutomationProperties.Name="Refresh clips" Content="&#xE72C;" FontFamily="Segoe Fluent Icons" FontSize="16"/>
+          <Button Click="Members_Click" AutomationProperties.Name="Members" Margin="6,0">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE716;" Style="{StaticResource Icon}"/><TextBlock Text="Members"/></StackPanel>
           </Button>
-          <Button Click="Leave_Click" Margin="8,0,0,0" AutomationProperties.Name="Leave group">
-            <StackPanel Orientation="Horizontal">
-              <Path Width="16" Height="16" Stretch="Uniform" Stroke="#C2D4ED" StrokeThickness="1.4" StrokeLineJoin="Round"
-                    Margin="0,0,8,0" Data="M9,1 H1 V15 H9 M6,8 H15 M11,4 L15,8 11,12"/>
-              <TextBlock Text="Leave"/>
-            </StackPanel>
+          <Button Content="&#xE712;" FontFamily="Segoe Fluent Icons" FontSize="16" Style="{StaticResource Quiet}"
+                  Click="Options_Click" ToolTip="Group options" AutomationProperties.Name="Group options">
+            <Button.ContextMenu>
+              <ContextMenu Style="{StaticResource ClipContextMenu}">
+                <MenuItem Header="Edit identity" Style="{StaticResource ClipMenuItem}" Click="Identity_Click"/>
+                <MenuItem Header="Leave group" Style="{StaticResource ClipMenuItem}" Foreground="#FF9C9C" Click="Leave_Click"/>
+              </ContextMenu>
+            </Button.ContextMenu>
           </Button>
         </StackPanel>
         <StackPanel VerticalAlignment="Center">
@@ -70,18 +123,20 @@
           <TextBlock x:Name="Summary" Style="{StaticResource MutedText}" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
       </DockPanel>
-      <Grid x:Name="FolderBar" Grid.Row="1" Margin="0,0,0,14" Visibility="Collapsed">
+      <Grid x:Name="FolderBar" Grid.Row="1" Margin="0,0,0,16" Visibility="Collapsed">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="*" MinWidth="144"/>
-          <ColumnDefinition Width="3*"/>
-          <ColumnDefinition Width="*" MinWidth="144"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-        <Button x:Name="RefreshButton" Grid.Column="2" HorizontalAlignment="Right" Content="Refresh" Click="Refresh_Click" Style="{StaticResource Quiet}"/>
-        <Button x:Name="BackButton" HorizontalAlignment="Left" Padding="10,8" Click="Back_Click" Style="{StaticResource Quiet}">
-          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72B;" Style="{StaticResource Icon}"/><TextBlock x:Name="BackLabel" Text="All groups"/></StackPanel>
-        </Button>
-        <TextBlock x:Name="ClipTitle" Grid.Column="1" VerticalAlignment="Center" TextAlignment="Center"
-                   FontSize="22" FontWeight="Bold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        <ComboBox x:Name="MemberFilter" AutomationProperties.Name="Filter by member" Margin="0,0,10,0" SelectionChanged="Filter_Changed"/>
+        <ComboBox x:Name="GameFilter" Grid.Column="1" AutomationProperties.Name="Filter by game" Margin="0,0,10,0" SelectionChanged="Filter_Changed"/>
+        <ComboBox x:Name="DateOrder" Grid.Column="2" AutomationProperties.Name="Sort by date" Margin="0,0,10,0" SelectionChanged="Filter_Changed">
+          <ComboBoxItem Content="Newest first"/>
+          <ComboBoxItem Content="Oldest first"/>
+        </ComboBox>
+        <Button x:Name="ResetFilters" Grid.Column="3" Content="Reset" Click="Reset_Click" Style="{StaticResource Quiet}" Visibility="Collapsed"/>
       </Grid>
       <ListBox x:Name="GroupsList" Grid.Row="2" Style="{StaticResource GroupList}" AutomationProperties.Name="Groups" ScrollViewer.CanContentScroll="False"
                PreviewMouseLeftButtonUp="Card_Click" KeyDown="Card_Key" PreviewMouseRightButtonDown="Card_RightClick">
@@ -146,7 +201,7 @@
           </ContextMenu>
         </ListBox.ContextMenu>
         <ListBox.ItemsPanel>
-          <ItemsPanelTemplate><local:ClipTilePanel CaptionHeight="84"/></ItemsPanelTemplate>
+          <ItemsPanelTemplate><local:ClipTilePanel CaptionHeight="124"/></ItemsPanelTemplate>
         </ListBox.ItemsPanel>
         <ListBox.ItemContainerStyle>
           <Style TargetType="ListBoxItem" BasedOn="{StaticResource LibraryCard}">
@@ -158,48 +213,60 @@
         <ListBox.ItemTemplate>
           <DataTemplate>
             <Grid>
-              <Border CornerRadius="9" Background="{Binding Color, TargetNullValue=#609CFA}" Opacity="0.23"/>
-              <Border CornerRadius="9" BorderThickness="1" BorderBrush="{Binding Color, TargetNullValue=#609CFA}" Opacity="0.8"/>
-              <Grid Margin="8">
-                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <Border Background="#07101D" CornerRadius="6" ClipToBounds="True">
-                  <Grid>
-                    <TextBlock Text="Preview unavailable" Foreground="#93A9C8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    <Image Stretch="UniformToFill" Loaded="Thumbnail_Loaded"/>
-                  </Grid>
-                </Border>
-                <Grid Grid.Row="1" Margin="2,6,2,0">
-                  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                  <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitle}" FontSize="14" ToolTip="{Binding Title}"/>
-                  <TextBlock Grid.Row="1" Text="{Binding Game}" ToolTip="{Binding Game}" Foreground="#C2D4ED"
-                             Margin="0,3,0,0" FontSize="12" TextTrimming="CharacterEllipsis">
-                    <TextBlock.Style>
-                      <Style TargetType="TextBlock">
-                        <Style.Triggers>
-                          <DataTrigger Binding="{Binding Game}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-                        </Style.Triggers>
-                      </Style>
-                    </TextBlock.Style>
-                  </TextBlock>
-                  <DockPanel Grid.Row="2" Margin="0,3,0,0">
-                    <Border DockPanel.Dock="Right" Width="22" Height="22" Margin="6,0,0,0" Background="{Binding Color, TargetNullValue=#609CFA}">
-                      <Grid>
-                        <TextBlock Text="&#xE77B;" FontFamily="Segoe Fluent Icons" Foreground="#151F34" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Avatar}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-                        <Image Source="{Binding Avatar, Converter={StaticResource ProfileImage}}"/>
-                      </Grid>
-                    </Border>
-                    <TextBlock DockPanel.Dock="Left" Text="{Binding Shared.LocalDateTime, StringFormat={}{0:d}}" Foreground="#D1DCEB" FontSize="11" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding Member}" Foreground="#EFF4FC" HorizontalAlignment="Right" VerticalAlignment="Center"
-                               FontSize="12" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Member}"/>
-                  </DockPanel>
-                </Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="50"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="72"/>
+              </Grid.RowDefinitions>
+              <DockPanel Margin="12,0">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Shared.LocalDateTime, StringFormat={}{0:MMM d, yyyy}}"
+                           Style="{StaticResource MutedText}" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Poster}" VerticalAlignment="Center"/>
+              </DockPanel>
+              <Grid Grid.Row="1" Background="#07101D" ClipToBounds="True">
+                <TextBlock Text="Preview unavailable" Foreground="#93A9C8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Image Stretch="UniformToFill" Loaded="Thumbnail_Loaded"/>
               </Grid>
+              <DockPanel Grid.Row="2" Margin="12,0,8,0">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Reaction}" Click="Like_Click" VerticalAlignment="Center"
+                        AutomationProperties.Name="Toggle like" ToolTip="Like or unlike" Content="{Binding}" ContentTemplate="{StaticResource Heart}"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Reaction}" Click="Comment_Click"
+                        ToolTip="Open comments" AutomationProperties.Name="Open comments" VerticalAlignment="Center">
+                  <StackPanel>
+                    <TextBlock Text="{Binding CommentCount}" FontSize="11" HorizontalAlignment="Center"/>
+                    <Path Width="19" Height="18" Stretch="Uniform" Stroke="#B8CBE4" StrokeThickness="1.7"
+                          Data="M10,1 C22,1 22,16 10,16 L3,19 4,14 C-2,8 2,1 10,1 Z"/>
+                  </StackPanel>
+                </Button>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,6,0">
+                  <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitle}" FontSize="14" ToolTip="{Binding Title}"/>
+                  <TextBlock Text="{Binding Game}" ToolTip="{Binding Game}" Style="{StaticResource MutedText}"
+                             Margin="0,4,0,0" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DockPanel>
             </Grid>
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
-      <Grid x:Name="Viewer" Grid.Row="2" Visibility="Collapsed">
-        <Border x:Name="PreviewSurface" Focusable="True" Background="#050910" BorderBrush="#283A53"
+      <Grid x:Name="Viewer" Grid.Row="2" Visibility="Collapsed" TextElement.Foreground="#EFF4FC">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+          <RowDefinition Height="0.75*" MinHeight="210"/>
+        </Grid.RowDefinitions>
+        <Grid Margin="0,0,0,10">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="2*"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Poster}" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="1" Text="{Binding Title}" Style="{StaticResource CardTitle}" FontSize="18"
+                     VerticalAlignment="Center" TextAlignment="Center" Margin="12,0" ToolTip="{Binding Title}"/>
+          <TextBlock Grid.Column="2" Text="{Binding Shared.LocalDateTime, StringFormat={}{0:MMM d, yyyy}}"
+                     Style="{StaticResource MutedText}" VerticalAlignment="Center" TextAlignment="Right"/>
+        </Grid>
+        <Border x:Name="PreviewSurface" Grid.Row="1" Focusable="True" Background="#050910" BorderBrush="#283A53"
                 BorderThickness="1" CornerRadius="10" ClipToBounds="True">
           <Border.Resources>
             <ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Theme.xaml"/></ResourceDictionary.MergedDictionaries></ResourceDictionary>
@@ -239,8 +306,76 @@
             </Border>
           </Grid>
         </Border>
+        <DockPanel Grid.Row="2" Margin="0,8,0,0">
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <TextBlock DockPanel.Dock="Left" Text="Comments" Style="{StaticResource CardTitle}" VerticalAlignment="Center"/>
+            <Button x:Name="ViewerLike" DockPanel.Dock="Right" Style="{StaticResource Reaction}" Click="Like_Click"
+                    Content="{Binding}" ContentTemplate="{StaticResource Heart}" AutomationProperties.Name="Toggle like" ToolTip="Like or unlike"/>
+            <Button x:Name="RetryDiscussion" DockPanel.Dock="Right" Content="Retry" Click="RetryDiscussion_Click"
+                    Style="{StaticResource Quiet}" Padding="8,4" Visibility="Collapsed"/>
+            <TextBlock x:Name="LikedBy" VerticalAlignment="Center" Style="{StaticResource MutedText}" TextAlignment="Right" Margin="12,0,6,0"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+          </DockPanel>
+          <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+            <Button x:Name="PostComment" DockPanel.Dock="Right" Content="Post" Style="{StaticResource Primary}"
+                    Margin="8,0,0,0" Click="Post_Click" IsEnabled="False"/>
+            <Grid>
+              <TextBox x:Name="CommentInput" MaxLength="1000" AutomationProperties.Name="Add a comment"
+                       KeyDown="Comment_Key" TextChanged="Comment_Changed"/>
+              <TextBlock Text="Add a comment…" VerticalAlignment="Center" Margin="12,0" IsHitTestVisible="False">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Text, ElementName=CommentInput}" Value="">
+                        <Setter Property="Visibility" Value="Visible"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </Grid>
+          </DockPanel>
+          <ScrollViewer x:Name="CommentScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="Comments">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid Margin="0,0,6,6">
+                    <Border Background="#121D2C" BorderBrush="#24354C" BorderThickness="1" CornerRadius="8"/>
+                    <Border Background="{Binding Color}" BorderBrush="{Binding Color}" BorderThickness="1"
+                            CornerRadius="8" Opacity="0.12"/>
+                    <StackPanel Margin="13,9">
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Posted.LocalDateTime, StringFormat={}{0:MMM d, HH:mm}}"
+                                   Style="{StaticResource MutedText}" FontSize="11" Margin="10,0,0,0"/>
+                        <TextBlock Text="{Binding Member}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                      </DockPanel>
+                      <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,3,0,0" Foreground="#D5E2F4"/>
+                    </StackPanel>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </DockPanel>
       </Grid>
-      <DockPanel Grid.Row="3" Margin="0,10,0,0">
+      <DockPanel Grid.Row="3" Margin="0,6,0,0">
+        <DockPanel.Style>
+          <Style TargetType="DockPanel">
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding Visibility, ElementName=Viewer}" Value="Visible">
+                <Setter Property="Height" Value="20"/>
+              </DataTrigger>
+              <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                  <Condition Binding="{Binding Visibility, ElementName=Viewer}" Value="Collapsed"/>
+                  <Condition Binding="{Binding Text, ElementName=Status}" Value=""/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Visibility" Value="Collapsed"/>
+              </MultiDataTrigger>
+            </Style.Triggers>
+          </Style>
+        </DockPanel.Style>
         <Button x:Name="CancelTransfer" DockPanel.Dock="Right" Content="Cancel" Click="CancelTransfer_Click" Visibility="Collapsed"/>
         <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource MutedText}"/>
       </DockPanel>
@@ -270,7 +405,9 @@
                         <ControlTemplate TargetType="ListBoxItem">
                           <Border x:Name="Frame" BorderThickness="3" CornerRadius="9" Padding="3"
                                   Background="Transparent" HorizontalAlignment="Center">
-                            <Border Background="{Binding SelectedItem, ElementName=ColorPicker}"><Image Width="46" Height="46" Source="{Binding Converter={StaticResource ProfileImage}}"/></Border>
+                            <Border Background="{Binding SelectedItem, ElementName=ColorPicker, TargetNullValue=#609CFA}">
+                              <Image Width="46" Height="46" Source="{Binding Converter={StaticResource ProfileImage}}"/>
+                            </Border>
                           </Border>
                           <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -344,6 +481,7 @@
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button x:Name="InviteButton" Content="Copy Group Code" Click="Copy_Click" Margin="0,0,8,0"/>
             <Button x:Name="VerifyOwner" Content="Verify owner" Click="VerifyOwner_Click" Margin="0,0,8,0" Visibility="Collapsed"/>
+            <Button x:Name="RetryMembers" Content="Retry" Click="Members_Click" Margin="0,0,8,0" Visibility="Collapsed"/>
             <Button x:Name="Dismiss" Content="Cancel" Click="Dismiss_Click" Style="{StaticResource Quiet}"/>
             <Button x:Name="Confirm" Style="{StaticResource Primary}" Margin="8,0,0,0" Click="Confirm_Click"/>
           </StackPanel>
